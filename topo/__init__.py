@@ -1,6 +1,8 @@
 """
 topo
 ----
+Reference for an AI agent: `llms.txt`, next to this file.
+
 Deterministic 2D geometry engine: it repairs vector geometry and reads its
 structure - closed contours, what lies inside what, what is connected.
 Geometry and roles, no file format: files come in and go out

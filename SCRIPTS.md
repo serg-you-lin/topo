@@ -9,7 +9,7 @@ path is the same wherever the script is started from.
 
 | script | what it does |
 |---|---|
-| `gen_llms.py` | fills the generated blocks of `llms.txt` (signatures, types, LLM.md section map); `--check` exits 1 if stale or over its size cap |
+| `gen_llms.py` | fills the generated blocks of `topo/llms.txt` (signatures, types, LLM.md section map); `--check` exits 1 if stale or over its size cap |
 | `gen_index.py` | writes `docs/INDEX.md`; `--check` exits 1 if it is stale or the dependency rule is broken |
 | `release_check.py` | exits 0 only when topo is *1.0-ready* |
 | `check_map_shrink.py` | checks the local decision log and to-do list against the full text they were shortened from |

@@ -1,5 +1,5 @@
 # tests/package/test_llm_claims.py
-"""Every claim of docs/LLM.md and llms.txt that code can check, run against the code.
+"""Every claim of topo/LLM.md and topo/llms.txt that code can check, run against the code.
 
 A claim is a sentence of those documents: when the code changes so that one is
 false, this fails and the document is fixed in the same change.
@@ -375,7 +375,7 @@ def _():
     return all(hasattr(n, a) for a in ("edges", "set_aside", "crossings", "free_ends", "max_gap", "source_file", "label", "warnings", "notes", "errors", "is_valid"))
 @claim("llms.txt golden path runs")
 def _():
-    text = (PROJECT_ROOT / "llms.txt").read_text(encoding="utf-8")
+    text = (PROJECT_ROOT / "topo" / "llms.txt").read_text(encoding="utf-8")
     block = re.findall(r"```python\n(.*?)```", text, re.S)[0]
     tmp = tempfile.mkdtemp(); cwd = os.getcwd(); os.chdir(tmp)
     try:
@@ -387,7 +387,7 @@ def _():
     finally: os.chdir(cwd)
 @claim("LLM.md golden path runs")
 def _():
-    text = (PROJECT_ROOT / "docs" / "LLM.md").read_text(encoding="utf-8")
+    text = (PROJECT_ROOT / "topo" / "LLM.md").read_text(encoding="utf-8")
     block = [b for b in re.findall(r"```python\n(.*?)```", text, re.S) if "part.dxf" in b][0]
     tmp = tempfile.mkdtemp(); cwd = os.getcwd(); os.chdir(tmp)
     try:

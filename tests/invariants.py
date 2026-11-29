@@ -270,7 +270,7 @@ def contour_jumps(result) -> list:
     return found
 
 
-# --- Messages: every warning, note and error of a reading is a Diagnostic of its level, with a code from this list. A new code is added here and in docs/LLM.md, never on the way. ---
+# --- Messages: every warning, note and error of a reading is a Diagnostic of its level, with a code from this list. A new code is added here and in topo/LLM.md, never on the way. ---
 
 DIAGNOSTIC_CODES = {
     "warning": {"set-aside", "near-copy", "open-arc", "near-gap", "tie", "crossing", "self-crossing", "closed-touch",

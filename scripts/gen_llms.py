@@ -1,18 +1,18 @@
 """
 scripts/gen_llms.py
 -------------------
-Fills the generated blocks of `llms.txt`, the short entry point for a model
+Fills the generated blocks of `topo/llms.txt`, the short entry point for a model
 that has never seen topo. The prose around the blocks is written by hand; the
-blocks are read from the code and from `docs/LLM.md`, so they cannot go stale:
+blocks are read from the code and from `topo/LLM.md`, so they cannot go stale:
 
     signatures  the real signature of each name in NAMES (inspect)
     types       the fields and properties of the main domain types
-    sections    every heading of docs/LLM.md with its line range and size
+    sections    every heading of topo/LLM.md with its line range and size
 
 Usage::
 
-    python scripts/gen_llms.py            # rewrites the blocks in llms.txt
-    python scripts/gen_llms.py --check    # exit 1 if a block is stale or llms.txt is over MAX_BYTES
+    python scripts/gen_llms.py            # rewrites the blocks in topo/llms.txt
+    python scripts/gen_llms.py --check    # exit 1 if a block is stale or topo/llms.txt is over MAX_BYTES
 """
 
 import dataclasses
@@ -27,8 +27,8 @@ sys.path.insert(0, str(ROOT))
 import topo  # noqa: E402
 import topo_dxf  # noqa: E402
 
-LLMS = ROOT / "llms.txt"
-LLM_MD = ROOT / "docs" / "LLM.md"
+LLMS = ROOT / "topo" / "llms.txt"
+LLM_MD = ROOT / "topo" / "LLM.md"
 
 # The whole point of llms.txt is to cost little in a model's context: every
 # turn of a session carries it. LLM.md weighs ~64 KB (~19k tokens).

@@ -35,12 +35,22 @@ pdf    = ["PyMuPDF"]                    # topo_pdf
 raster = ["opencv-python", "Pillow"]
 # the tests read the DXF fixtures through topo_dxf
 # pytest-timeout: every test has a ceiling; one that hangs fails with its name
-dev    = ["pytest", "pytest-cov", "pytest-timeout", "ezdxf>=1.1"]
+# build: tests/package/test_wheel.py builds the wheel
+dev    = ["pytest", "pytest-cov", "pytest-timeout", "build", "ezdxf>=1.1"]
 all    = ["g-topo[dxf,pdf,raster]"]
+
+[project.urls]
+Homepage = "https://github.com/serg-you-lin/topo"
+Source = "https://github.com/serg-you-lin/topo"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["topo*"]
+
+# the guide for an AI agent travels with the code it describes: whoever installs
+# a version reads that version's guide
+[tool.setuptools.package-data]
+topo = ["llms.txt", "LLM.md"]
 
 # Dependency rule checked by scripts/gen_index.py
 [tool.gen_index.layers]

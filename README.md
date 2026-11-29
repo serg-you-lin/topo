@@ -25,8 +25,8 @@ code. Adapters for files ship in the same distribution; today DXF/DWG in, DXF ou
 > `topo.experimental` and the PDF adapter carry no such promise.
 
 > **Writing code against topo with an AI assistant?** Give it
-> [`llms.txt`](llms.txt) (~6 KB): the pipeline, the main signatures, the traps, and
-> how to look up one name in [`docs/LLM.md`](docs/LLM.md) without loading all of it. This README is the overview; names outside the stable API live in
+> [`topo/llms.txt`](topo/llms.txt) (~6 KB): the pipeline, the main signatures, the traps, and
+> how to look up one name in [`topo/LLM.md`](topo/LLM.md) without loading all of it. This README is the overview; names outside the stable API live in
 > `topo.experimental` and are always written with that prefix.
 
 ---
@@ -313,9 +313,10 @@ fixed in 1.x. Each was reproduced on the current code.
 
 ## Documentation
 
-- **[`llms.txt`](llms.txt)** — the short entry point for an AI agent: give this one
-  to an LLM. Its signatures and section map are generated (`scripts/gen_llms.py`).
-- **[`docs/LLM.md`](docs/LLM.md)** — a dense reference for an AI agent writing code
+- **[`topo/llms.txt`](topo/llms.txt)** — the short entry point for an AI agent: give this one
+  to an LLM. Both files are installed with the package, next to `topo/__init__.py`,
+  so the guide an agent reads is the one of the installed version. Its signatures and section map are generated (`scripts/gen_llms.py`).
+- **[`topo/LLM.md`](topo/LLM.md)** — a dense reference for an AI agent writing code
   against topo: same ground as `API.md`, read one row or section at a time.
 - **[`docs/API.md`](docs/API.md)** — every public function: signature, what it
   takes, returns, mutates, when it raises. With copyable examples. The adapters too.

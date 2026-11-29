@@ -1,5 +1,5 @@
 # tests/package/test_llms.py
-"""llms.txt up to date with the code and docs/LLM.md, and under its size cap (`scripts/gen_llms.py --check`)."""
+"""topo/llms.txt up to date with the code and topo/LLM.md, and under its size cap (`scripts/gen_llms.py --check`)."""
 
 import subprocess
 import sys

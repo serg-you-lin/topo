@@ -48,7 +48,7 @@ NAME_PART = re.compile(r"_|(?<=[a-z])(?=[A-Z])")
 # agreement of the sessions and names them on purpose)
 PUBLISHED_DOCUMENTS = ("README.md", "SCRIPTS.md", "tutorial/README.md",
                        "docs/API.md", "docs/ARCHITECTURE.md", "docs/LIMITS.md",
-                       "docs/LLM.md", "docs/TEXTS.md")
+                       "docs/TEXTS.md", "topo/LLM.md", "topo/llms.txt")
 LOCAL_FILE = re.compile(r"\b(?:MAP|TODO)(?:_ARCHIVE)?\.md\b")
 
 

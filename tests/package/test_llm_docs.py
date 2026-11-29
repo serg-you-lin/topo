@@ -1,5 +1,5 @@
 # tests/package/test_llm_docs.py
-"""docs/LLM.md, llms.txt and docs/API.md say what the code does: every name exists, every signature matches."""
+"""topo/LLM.md, topo/llms.txt and docs/API.md say what the code does: every name exists, every signature matches."""
 
 import inspect
 import math
@@ -16,8 +16,8 @@ with warnings.catch_warnings():
     warnings.simplefilter("ignore")
     import topo_pdf
 
-LLM_MD = PROJECT_ROOT / "docs" / "LLM.md"
-LLMS = PROJECT_ROOT / "llms.txt"
+LLM_MD = PROJECT_ROOT / "topo" / "LLM.md"
+LLMS = PROJECT_ROOT / "topo" / "llms.txt"
 API_MD = PROJECT_ROOT / "docs" / "API.md"
 
 # Names the documents write on purpose as wrong, to say "never this".
