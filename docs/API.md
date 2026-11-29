@@ -504,7 +504,7 @@ None **mutates** the input: they return new lists/objects.
 ### `topo.experimental.parity_faces` — a third reading, by parity (experimental)
 
 ```python
-topo.experimental.parity_faces(network) -> Result      # result.reading == "parity"
+topo.experimental.parity_faces(net) -> Result      # result.reading == "parity"
 ```
 
 Reads the network so that every remaining line separates an inside face from an outside one. Same `Result` as
@@ -1656,15 +1656,16 @@ topo_dxf.document_from_msp(
 ```
 
 Builds a `Document` from an `ezdxf` `modelspace` that is **already open**. Useful for
-tests or for hand-generated geometry. It does **not** do audit / upgrade / sanitize: the `msp`
-is assumed to be ready already. `role_rules` and `skip_layers` work as in `load_dxf()` — see above.
+tests or for hand-generated geometry. It does **not** do audit / upgrade / sanitize, and explodes nothing: `HATCH`, fills and
+leaders with no string are not read (a `dxf-not-modeled` warning names them); an INSERT is
+not read either, and no warning says so (known defect). The `msp` is assumed to be ready already. `role_rules` and `skip_layers` work as in `load_dxf()` — see above.
 
 ```python
 import ezdxf
 doc_ez = ezdxf.new("R2010"); msp = doc_ez.modelspace()
 msp.add_line((0, 0), (100, 0)); msp.add_line((100, 0), (100, 50))
 # ...
-document = topo_dxf.document_from_msp(msp, tolerance=0.5)
+document = topo_dxf.document_from_msp(msp)
 ```
 
 ### `to_dxf`
