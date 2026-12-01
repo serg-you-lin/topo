@@ -5,7 +5,7 @@ The loader's own diagnostics that no other test makes fire: what each says,
 where it points, and, when it carries a call as `help`, that the call makes it
 go away.
 
-The fixtures use ezdxf because topo cannot write an INSERT or a LEADER: it is the
+The fixtures use ezdxf because topo cannot write an INSERT, a LEADER or a DIMENSION: it is the
 input format itself that is tested here. The two conversions that need an
 external program (DWG through ODA, the ezdxf audit) are stood in for, so only
 the loader's own branch is exercised.
@@ -143,6 +143,22 @@ class TestLeaderWithNoString(unittest.TestCase):
             read = topo_dxf.load_dxf(path)
         self.assertEqual(_codes(read.warnings), [])
         self.assertGreater(len(read.edges), 0)
+
+
+class TestDimensionWrittenByHand(unittest.TestCase):
+
+    def _read(self, text: str):
+        doc = ezdxf.new("R2010")
+        doc.modelspace().add_linear_dim(base=(0, 5), p1=(0, 0), p2=(20, 0), text=text).render()
+        return topo_dxf.document_from_msp(doc.modelspace())
+
+    def test_a_written_number_is_counted(self):
+        [warning] = self._read("2000.00").warnings
+        self.assertEqual(warning.code, "dxf-dimension-written-number")
+        self.assertTrue(warning.message.endswith(": 1"), warning.message)
+
+    def test_the_measure_placeholder_is_not(self):
+        self.assertEqual(_codes(self._read("<>").warnings), [])
 
 
 if __name__ == "__main__":
