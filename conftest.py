@@ -15,6 +15,10 @@ import pytest
 from topo.model.diagnostic import Diagnostic
 from tests.invariants import UNREACHED_CODES, all_codes
 
+# The tests read a child Python's output as UTF-8: the child must write it so,
+# whatever the machine's code page (cp1252 on a Windows runner).
+os.environ["PYTHONIOENCODING"] = "utf-8"
+
 _fired: set = set()
 _original_new = Diagnostic.__new__
 
