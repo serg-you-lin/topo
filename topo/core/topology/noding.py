@@ -42,7 +42,7 @@ from shapely import STRtree
 from shapely.geometry import LineString, Point
 
 from .edge import Edge
-from ..geometry.intersections import intersections
+from ..geometry.intersections import meeting_points
 from ..geometry.strips import refine_gap
 from ..primitives.trim import sub_segment
 from ..primitives.line import LineSeg
@@ -326,7 +326,7 @@ def chain_crossings(segments: list, closed: bool) -> List[tuple]:
             joints += [segments[i].endpoints()[1], segments[j].endpoints()[0]]
         if closed and before[n] - before[j + 1] + before[i] <= SAME_POINT:
             joints += [segments[j].endpoints()[1], segments[i].endpoints()[0]]
-        for p in intersections(segments[i], segments[j]):
+        for p in meeting_points(segments[i], segments[j]):
             meet = refine_gap([segments[i]], [segments[j]], p, p)
             if meet.distance > FLOAT_NOISE:
                 continue
@@ -686,7 +686,7 @@ def _meetings(a: _Curve, b: _Curve) -> list:
     circles, on the fine discretizations if there is a spline or an ellipse. A
     shared stretch is not a point: it does not count."""
     if a.exact and b.exact:
-        return intersections(a.seg, b.seg)
+        return meeting_points(a.seg, b.seg)
     hit = a.fine.intersection(b.fine)
     return [p.coords[0] for p in getattr(hit, "geoms", [hit]) if p.geom_type == "Point"]
 

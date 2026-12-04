@@ -22,7 +22,9 @@ from shapely.ops import nearest_points
 
 from ..primitives.line import LineSeg
 from ..primitives.conics import CircleSeg
-from .intersections import CURVE_TOLERANCE, intersections
+from ..primitives.mathseg import MathSeg
+from .intersections import meeting_points
+from .nearest import CURVE_TOLERANCE, nearest_in
 from .measure import unit_vector
 from .regions import (
     _JOIN, _at, _ends, _param, _polygon, _polyline, _side, _signed_area, _span, _split,
@@ -39,10 +41,17 @@ _TOUCH = 10 * CURVE_TOLERANCE   # a meeting closer than this to an end of the si
 @dataclass(frozen=True)
 class Gap:
     """The minimum distance between two boundaries and the closest pair of
-    points, one on each (`on_a` on the first, `on_b` on the second)."""
+    points, one on each (`on_a` on the first, `on_b` on the second).
+    `index_a`, `t_a`: the primitive of `a` that `on_a` falls on (the first one,
+    at a vertex) and its parameter there (the `t` of `point_at`); the same for
+    `b`."""
     distance: float
     on_a:     Point
     on_b:     Point
+    index_a:  int
+    t_a:      float
+    index_b:  int
+    t_b:      float
 
 
 def _ring_points(ring: Sequence) -> List[Point]:
@@ -50,18 +59,23 @@ def _ring_points(ring: Sequence) -> List[Point]:
     return pts + pts[:1]
 
 
+def _primitives(x) -> list:
+    if isinstance(x, MathSeg):
+        return [x]
+    return list(getattr(x, "segments", x))
+
+
 def gap(a, b) -> Gap:
     """
     The minimum distance between the boundaries `a` and `b` and the closest
-    pair of points. Each is a `Contour`, any object with `.segments`, or a
-    list of primitives (a ring, or open pieces). Boundaries that touch or
-    cross give 0 within float noise (compare with a small threshold,
+    pair of points. Each is a `Contour`, any object with `.segments`, a list
+    of primitives (a ring, or open pieces), or one primitive. Boundaries that
+    touch or cross give 0 within float noise (compare with a small threshold,
     1e-6 mm, never with `== 0`); one inside the other gives the distance between the two
     boundaries, not 0. Exact on lines, arcs and circles; on splines and
     ellipses within `CURVE_TOLERANCE`.
     """
-    a = list(getattr(a, "segments", a))
-    b = list(getattr(b, "segments", b))
+    a, b = _primitives(a), _primitives(b)
     if not a or not b:
         raise ValueError("gap(): empty boundary")
     pa, pb = nearest_points(LineString(_ring_points(a)), LineString(_ring_points(b)))
@@ -71,15 +85,16 @@ def gap(a, b) -> Gap:
 def refine_gap(a: Sequence, b: Sequence, on_a: Point, on_b: Point) -> Gap:
     """The nearest pair between the primitives `a` and `b` (rings or open pieces),
     starting from `on_a`, `on_b` taken on the discretizations: alternating
-    projections with `nearest_point` until they stop."""
+    projections with `nearest_in` until they stop."""
+    at_a = at_b = (0, math.nan)
     for _ in range(20):
-        new_a = nearest_point(a, on_b)
-        new_b = nearest_point(b, new_a)
+        i, s, new_a = nearest_in(a, on_b)
+        j, t, new_b = nearest_in(b, new_a)
         moved = math.dist(new_a, on_a) + math.dist(new_b, on_b)
-        on_a, on_b = new_a, new_b
+        on_a, on_b, at_a, at_b = new_a, new_b, (i, s), (j, t)
         if moved < 1e-12:
             break
-    return Gap(math.dist(on_a, on_b), on_a, on_b)
+    return Gap(math.dist(on_a, on_b), on_a, on_b, at_a[0], at_a[1], at_b[0], at_b[1])
 
 
 # --- The strip ---
@@ -140,7 +155,7 @@ def _normal_toward(ring: Sequence, point: Point, other: Sequence) -> Point:
 
 
 def _hits(ring: Sequence, line: LineSeg) -> List[Point]:
-    return [p for seg in ring for p in intersections(line, seg)]
+    return [p for seg in ring for p in meeting_points(line, seg)]
 
 
 def _ray_hits(ring: Sequence, start: Point, direction: Point, length: float) -> List[Point]:

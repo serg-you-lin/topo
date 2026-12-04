@@ -161,7 +161,7 @@ def _chord_cuts(segments: Sequence, start: Point, end: Point,
     points where the chord meets the border (jumps included), in order, without
     duplicates. An end is on the border if it is within `tolerance` of it; a
     meeting is by construction (on other curves within `CURVE_TOLERANCE`)."""
-    from .intersections import intersections
+    from .intersections import meeting_points
     length = math.dist(start, end)
     if length == 0:
         return [(0.0, _winding(segments, start, tolerance) is None)]
@@ -169,7 +169,7 @@ def _chord_cuts(segments: Sequence, start: Point, end: Point,
     ux, uy = (end[0] - start[0]) / length, (end[1] - start[1]) / length
     edges = list(segments) + [LineSeg(a, b) for a, b in ring_jumps(segments)]
     cuts = [(min(1.0, max(0.0, ((p[0] - start[0]) * ux + (p[1] - start[1]) * uy) / length)), True)
-            for edge in edges for p in intersections(chord, edge)]
+            for edge in edges for p in meeting_points(chord, edge)]
     cuts += [(0.0, _winding(segments, start, tolerance) is None),
              (1.0, _winding(segments, end, tolerance) is None)]
     out: List[Tuple[float, bool]] = []

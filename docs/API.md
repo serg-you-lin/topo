@@ -676,19 +676,43 @@ line: a difference of direction is in it, there is no separate angle. Strokes le
 
 ---
 
-### `intersections`
+### `intersections`, `Intersection`, `overlaps`, `Overlap`
 
 ```python
-topo.geometry.intersections(a, b) -> list[Point]
+topo.geometry.intersections(a, b) -> list[Intersection]   # Intersection((x, y), t_a, t_b, kind)
+topo.geometry.overlaps(a, b) -> list[Overlap]             # Overlap(start, end, t_a, t_b)
 ```
 
-The points where two primitives meet: crossings and touches, endpoints included.
+`intersections`: the points where two primitives meet: crossings and touches, endpoints included.
 Exact between `LineSeg`, `CircleSeg`, and between a line and any conic (closed form); on `BSplineSeg` and
 `EllipseSeg` within `SAME_POINT` (0.001), because there is no closed
 form. Two overlapping strokes (same line, same circle) give no points: their
-meeting is a stretch.
+meeting is a stretch, given by `overlaps`; two strokes of one line or one circle that only touch end to end give
+that point.
 
-**Mutates** nothing.
+An `Intersection` is the tuple `(x, y)` (used as any point: `x, y = p`, `math.dist(p, q)`, `p == (2, 0)`) with
+`t_a`, `t_b`, the parameter of the point on `a` and on `b` (the `t` of `point_at`, in `t_range`: exactly an end of
+it when the point is within float noise of that end; nan on a spline whose knots do not define it), and `kind`:
+
+- `"end"`: an end of either curve (which one, its exact `t` says); a full circle or ellipse has no ends;
+- `"tangent"`: the two directions closer than the angle at which two curves stay within float noise of each other
+  for more than `SAME_POINT` (sin θ < 2·`FLOAT_NOISE`/`SAME_POINT`, about 0.11°);
+- `"crossing"`: otherwise.
+
+`overlaps`: the stretches longer than float noise that `a` and `b` share, each from `start` to `end` in the
+direction of `a`; `t_a`, `t_b` the parameters of `start` and `end` on each (`t_b` decreases when `b` runs the
+other way; on a full circle a stretch across its start has `t[0] > t[1]`, the whole circle `t[0] == t[1]`). Exact
+between lines and between arcs and circles. A line and a conic, or two conics of different kinds, share no stretch.
+
+```python
+a = topo.primitives.LineSeg(start=(0, 0), end=(10, 0))
+b = topo.primitives.LineSeg(start=(15, 0), end=(5, 0))
+topo.geometry.intersections(a, b)   # []
+topo.geometry.overlaps(a, b)        # [Overlap(start=(5.0, 0.0), end=(10.0, 0.0), t_a=(0.5, 1.0), t_b=(1.0, 0.5))]
+```
+
+**Mutates** nothing. **Raises** (`overlaps`) `NotImplementedError` for the pairs that can share a stretch but are
+not computed: two ellipses, parabolas or hyperbolas, a spline or another curve with anything.
 
 ---
 
@@ -730,11 +754,13 @@ where the result falls on the contour, pass it to `point_on_contour`.
 ### `gap`, `Gap`
 
 ```python
-topo.geometry.gap(a, b) -> Gap        # Gap(distance, on_a, on_b)
+topo.geometry.gap(a, b) -> Gap        # Gap(distance, on_a, on_b, index_a, t_a, index_b, t_b)
 ```
 
 The minimum distance between the boundaries `a` and `b`, and the closest pair of points: `on_a` on `a`, `on_b` on
-`b`. Each is a `Contour`, any object with `.segments`, or a list of primitives (a ring, or open pieces). Boundaries that
+`b`. `index_a`, `t_a`: the primitive of `a` that `on_a` falls on (the first one, at a vertex) and its parameter
+there (the `t` of `point_at`); the same for `b`. Each of `a` and `b` is a `Contour`, any object with `.segments`, a
+list of primitives (a ring, or open pieces), or one primitive. Boundaries that
 touch or cross give 0 within float noise: compare with a small threshold (1e-6 mm), never with `== 0`. One
 boundary inside the other gives the distance between the two boundaries, not 0: it is about boundaries, not regions.
 Exact on lines, arcs and circles; on splines and ellipses refined on the true curve.

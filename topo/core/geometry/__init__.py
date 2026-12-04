@@ -30,7 +30,9 @@ Building blocks (imported from the submodule, internal):
     strips.py         a strip between two contours, an open contour where the strips cover it
                       (the facts on the hierarchy are in topo.tools.strips)
     intersections.py  line/line, circle/line, circle/circle
-                      (public: `intersections(a, b)` between any two primitives)
+                      (public: `intersections(a, b)` between any two primitives,
+                      `overlaps(a, b)` the stretches they share)
+    nearest.py        the nearest point of a primitive, with its parameter
     lines.py, axis.py also: distance from a line, collinearity, intervals, strokes inside a box
     measure.py        also: angle of a chord, length of a polyline
 """
@@ -49,7 +51,7 @@ from .measure import (
     track_points,
 )
 from .regions import point_on_contour, ContourPoint, nearest_point, cut_by, contour_minus, contour_union
-from .intersections import intersections
+from .intersections import intersections, Intersection, overlaps, Overlap
 from .strips import gap, Gap
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
@@ -66,6 +68,7 @@ __all__ = [
     "segment_length", "length_inside",
     "track_points",
     "point_on_contour", "ContourPoint", "nearest_point", "cut_by", "contour_minus", "contour_union", "intersections",
+    "Intersection", "overlaps", "Overlap",
     "gap", "Gap",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",

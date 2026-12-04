@@ -32,7 +32,7 @@ from shapely.geometry import Point
 from ..geometry.measure import FLOAT_NOISE
 from ..topology.edge import node_point
 from ..geometry.intersections import (
-    circle_circle_intersections, circle_line_intersections, closest_to, intersections, line_intersection,
+    circle_circle_intersections, circle_line_intersections, closest_to, line_intersection, meeting_points,
 )
 from ..geometry.regions import end_tangent, nearest_point
 from ..primitives.mathseg import MathSeg, DEFAULT_TOLERANCE, segment_endpoints
@@ -265,7 +265,7 @@ def _candidates(endpoints: List[GapEndpoint], tolerance: float, edges: Sequence[
             edge = edges[int(k)]
             if edge is ep.ref:
                 continue
-            hits = [q for q in intersections(ahead, edge.segment) if math.dist(q, ep.pt) > GRAPH_EPSILON]
+            hits = [q for q in meeting_points(ahead, edge.segment) if math.dist(q, ep.pt) > GRAPH_EPSILON]
             if not hits:
                 continue
             meet = min(hits, key=lambda q: math.dist(q, ep.pt))
