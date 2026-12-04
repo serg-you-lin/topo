@@ -608,18 +608,20 @@ class HyperbolaSeg(ConicSeg):
 
     def discretize(self, *, tolerance: float = DEFAULT_TOLERANCE) -> List[Point]:
         """|P''(s)|² = a²·cosh²s + b²·sinh²s grows with |s|: the step from |s| is
-        measured at the far end of the piece, so every chord is within `tolerance`."""
+        measured at the far end of the trial step, never past the piece's
+        farthest |s|, so every chord is within `tolerance`."""
         a = math.hypot(*self.major_axis)
         b = a * self.ratio
+        lo, hi = sorted((self.start_param, self.end_param))
+        last = max(abs(lo), abs(hi))
 
         def speed(s: float) -> float:
-            return math.sqrt(a * a * math.cosh(s) ** 2 + b * b * math.sinh(s) ** 2)
+            return math.hypot(a * math.cosh(s), b * math.sinh(s))
 
         def step_at(s: float) -> float:
             first = math.sqrt(8 * tolerance / speed(s))
-            return math.sqrt(8 * tolerance / speed(s + first))
+            return math.sqrt(8 * tolerance / speed(min(s + first, last)))
 
-        lo, hi = sorted((self.start_param, self.end_param))
         params = _grid(lo, hi, step_at)
         if self.start_param > self.end_param:
             params.reverse()

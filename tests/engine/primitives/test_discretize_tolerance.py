@@ -16,7 +16,7 @@ import math
 import unittest
 
 from topo.core.primitives.line import distance_to_segment
-from topo.core.primitives.conics import CircleSeg, EllipseSeg
+from topo.core.primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg
 from topo.core.primitives.spline import BSplineSeg
 
 TOL = 0.01
@@ -83,6 +83,19 @@ class TestDiscretizeWithinTolerance(unittest.TestCase):
         self.assertLessEqual(_deviation(e.discretize(tolerance=TOL), curve), TOL)
 
 
+
+class TestHyperbolaStep(unittest.TestCase):
+    """The step comes from the curvature: a narrow branch (tiny `a`) has almost
+    none, and the trial step must not run past the piece."""
+
+    def test_every_scale_and_piece(self):
+        for a, ratio, lo, hi in ((1.0, 1.0, 0.0, 1.0), (50.0, 0.2, 2.0, 4.0), (1.0, 1.0, -3.0, 2.0),
+                                 (1e-6, 1.0, 0.0, 1.0), (1e-9, 1.0, 5.0, 6.0), (1e-9, 3.0, -6.0, -4.0),
+                                 (8.4e-7, 2.0, -12.5, 13.55)):
+            with self.subTest(a=a, ratio=ratio, lo=lo, hi=hi):
+                h = HyperbolaSeg((0.0, 0.0), (a, 0.0), ratio, lo, hi)
+                curve = _samples(h._point, lo, hi)
+                self.assertLessEqual(_deviation(h.discretize(tolerance=TOL), curve), TOL)
 
 def _deviation_along(poly, curve_pts, window: int = 64) -> float:
     """Like `_deviation`, but the samples and the polygon go the same way: every
