@@ -1,0 +1,147 @@
+# tests/engine/geometry/test_gaps.py
+
+"""`topo.geometry.gaps`: every local minimum of the distance below a threshold,
+between two boundaries and within one, on shapes built with topo's own API."""
+
+import math
+import unittest
+
+import topo
+from topo.core.geometry.measure import FLOAT_NOISE
+from topo.core.primitives import BSplineSeg, CircleSeg, LineSeg
+
+G = topo.geometry
+
+
+def _closed_cubic(ring):
+    """Closed clamped cubic spline on the control polygon `ring` (first point
+    not repeated): four aligned control points in a row make a straight stretch."""
+    points = list(ring) + [ring[0]]
+    n = len(points)
+    knots = [0.0] * 4 + [float(i) for i in range(1, n - 3)] + [float(n - 3)] * 4
+    return BSplineSeg(3, points, knots)
+
+
+def _hourglass(width):
+    """A neck with straight sides `width` apart, a round lobe on the right and
+    a sharp tip (a triple control point) on the left."""
+    h = width / 2
+    return _closed_cubic([
+        (0, -h), (0.5, -h), (1, -h), (1.5, -h), (3.5, -5), (9.5, -5), (11.5, 0), (9.5, 5), (3.5, 5),
+        (1.5, h), (1, h), (0.5, h), (0, h), (-0.5, h), (-1, h), (-1.5, h),
+        (-3.5, 5), (-13.5, 0), (-13.5, 0), (-13.5, 0), (-3.5, -5),
+        (-1.5, -h), (-1, -h), (-0.5, -h)])
+
+
+class TestBetweenTwo(unittest.TestCase):
+
+    def test_corner_facing_a_side(self):
+        found = G.gaps(G.rectangle(10, 4), G.rectangle(4, 4, center=(10, 1), angle=45), within=5)
+        self.assertEqual(len(found), 1)
+        g = found[0]
+        self.assertAlmostEqual(g.distance, 10 - 2 * math.sqrt(2) - 5, places=9)
+        self.assertAlmostEqual(g.on_a[0], 5.0, places=9)
+        self.assertAlmostEqual(g.on_b[0], 10 - 2 * math.sqrt(2), places=9)
+
+    def test_parallel_sides_give_one_gap_halfway(self):
+        found = G.gaps(G.rectangle(10, 4), G.rectangle(10, 4, center=(0, 5)), within=2)
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].distance, 1.0, places=9)
+        self.assertAlmostEqual(found[0].on_a[0], 0.0, places=6)
+        self.assertAlmostEqual(found[0].on_a[1], 2.0, places=9)
+
+    def test_concentric_circles_give_one_gap_at_the_start_of_a(self):
+        found = G.gaps(G.circle(5), G.circle(3), within=3)
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].distance, 2.0, places=9)
+        self.assertEqual(found[0].t_a, 0.0)
+
+    def test_a_crossing_is_a_minimum_at_zero(self):
+        found = G.gaps(G.circle(10), G.circle(10, center=(15, 0)), within=1)
+        self.assertEqual(len(found), 2)
+        self.assertTrue(all(g.distance <= FLOAT_NOISE for g in found))
+
+    def test_beyond_the_threshold_nothing(self):
+        self.assertEqual(G.gaps(G.circle(1), G.circle(1, center=(10, 0)), within=7.9), [])
+        self.assertEqual(len(G.gaps(G.circle(1), G.circle(1, center=(10, 0)), within=8)), 1)
+
+    def test_an_open_end_facing_a_side(self):
+        found = G.gaps(LineSeg((0, 3), (0, 10)), LineSeg((-5, 0), (5, 0)), within=5)
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].distance, 3.0, places=9)
+        self.assertEqual((found[0].index_a, found[0].t_a), (0, 0.0))
+
+    def test_where_on_each(self):
+        g = G.gaps(G.rectangle(10, 4), G.rectangle(4, 4, center=(10, 1), angle=45), within=5)[0]
+        for segs, i, t, at in ((G.rectangle(10, 4), g.index_a, g.t_a, g.on_a),
+                               (G.rectangle(4, 4, center=(10, 1), angle=45), g.index_b, g.t_b, g.on_b)):
+            p = segs[i].point_at(t)
+            self.assertLessEqual(math.dist(p, at), FLOAT_NOISE)
+
+
+class TestWithinOne(unittest.TestCase):
+
+    def test_a_rectangle_faces_itself_across_both_ways(self):
+        found = G.gaps(G.rectangle(10, 4), within=20)
+        self.assertEqual([round(g.distance, 9) for g in found], [4.0, 10.0])
+        self.assertAlmostEqual(found[0].on_a[0], 0.0, places=6)
+
+    def test_corners_and_joints_are_no_minima(self):
+        self.assertEqual(G.gaps(G.rectangle(10, 4), within=3.9), [])
+        self.assertEqual(G.gaps(G.regular_polygon(6, 10), within=17), [])
+
+    def test_a_slot_and_its_floor(self):
+        u = G.polygon([(0, 0), (10, 0), (10, 10), (5.5, 10), (5.5, 2), (4.5, 2), (4.5, 10), (0, 10)])
+        found = G.gaps(u, within=2)
+        self.assertEqual([round(g.distance, 9) for g in found], [1.0, 2.0])
+        self.assertAlmostEqual(found[0].on_a[1], 6.0, places=6)
+
+    def test_a_circle_has_none(self):
+        self.assertEqual(G.gaps(G.circle(5), within=100), [])
+
+    def test_a_crossing_of_one_ring(self):
+        found = G.gaps(G.polygon([(0, 0), (10, 10), (10, 0), (0, 10)]), within=1)
+        self.assertEqual(len(found), 1)
+        self.assertLessEqual(found[0].distance, FLOAT_NOISE)
+        self.assertLessEqual(math.dist(found[0].on_a, (5, 5)), FLOAT_NOISE)
+
+    def test_the_neck_of_a_spline_and_not_its_tip(self):
+        for width in (0.1, 0.5, 1.0):
+            found = G.gaps(_hourglass(width), within=2)
+            self.assertEqual(len(found), 1, width)
+            self.assertAlmostEqual(found[0].distance, width, places=9)
+            self.assertAlmostEqual(found[0].on_a[0], 0.0, places=6)
+
+    def test_an_arc_facing_a_line_of_the_same_ring(self):
+        # a square whose top side is an arc bent inwards: its lowest point faces the base
+        ring = [LineSeg((0, 0), (10, 0)), LineSeg((10, 0), (10, 10)),
+                CircleSeg(center=(5, 15), radius=math.sqrt(50), start_angle=-math.pi / 4,
+                          end_angle=-3 * math.pi / 4, ccw=False),
+                LineSeg((0, 10), (0, 0))]
+        found = G.gaps(ring, within=9)
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].distance, 15 - math.sqrt(50), places=9)
+        self.assertAlmostEqual(found[0].on_a[0], 5.0, places=6)
+
+    def test_an_arc_round_the_middle_of_a_line_is_a_saddle(self):
+        # a D whose arc is centred on its flat side: every arc point is 5 from the
+        # middle, but nearer the flat side towards the ends, so no minimum
+        d = [LineSeg((0, -5), (0, 5)), CircleSeg(center=(0, 0), radius=5, start_angle=math.pi / 2,
+                                                  end_angle=-math.pi / 2, ccw=False)]
+        self.assertEqual(G.gaps(d, within=6), [])
+
+
+class TestArguments(unittest.TestCase):
+
+    def test_within_must_be_a_finite_number_not_negative(self):
+        for bad in (-1, math.inf, math.nan, "1"):
+            with self.assertRaises(ValueError):
+                G.gaps(G.circle(1), within=bad)
+
+    def test_empty_boundary(self):
+        with self.assertRaises(ValueError):
+            G.gaps([], within=1)
+
+
+if __name__ == "__main__":
+    unittest.main()

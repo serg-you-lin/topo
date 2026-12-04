@@ -12,7 +12,8 @@ Public (below):
     concentric.py     concentric circles; arcs around a circle
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
     regions.py        point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
-    strips.py         distance between two boundaries and the closest pair (`gap`, `Gap`)
+    distance.py       distance between two boundaries: the nearest pair (`gap`), every local minimum
+                      below a threshold, within one boundary too (`gaps`); `Gap`
     axis.py           rectangles covered by strokes, lines that cross them, sides on another's edge, dimension on the axes;
                       strokes on the axes
     measure.py        length of a segment and how much of it lies in a box,
@@ -33,6 +34,7 @@ Building blocks (imported from the submodule, internal):
                       (public: `intersections(a, b)` between any two primitives,
                       `overlaps(a, b)` the stretches they share)
     nearest.py        the nearest point of a primitive, with its parameter
+    pieces.py         a boundary as chains of smooth spans, cut into pieces with a proved enclosure
     lines.py, axis.py also: distance from a line, collinearity, intervals, strokes inside a box
     measure.py        also: angle of a chord, length of a polyline
 """
@@ -52,7 +54,7 @@ from .measure import (
 )
 from .regions import point_on_contour, ContourPoint, nearest_point, cut_by, contour_minus, contour_union
 from .intersections import intersections, Intersection, overlaps, Overlap
-from .strips import gap, Gap
+from .distance import gap, gaps, Gap
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
     axis_lines, AxisLine,
@@ -69,7 +71,7 @@ __all__ = [
     "track_points",
     "point_on_contour", "ContourPoint", "nearest_point", "cut_by", "contour_minus", "contour_union", "intersections",
     "Intersection", "overlaps", "Overlap",
-    "gap", "Gap",
+    "gap", "gaps", "Gap",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",
 ]

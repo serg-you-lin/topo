@@ -27,7 +27,7 @@ import shapely
 import shapely.ops
 
 from ..geometry.measure import reach
-from ..geometry.strips import refine_gap
+from ..geometry.distance import refine_gap
 from ..primitives.mathseg import DEFAULT_TOLERANCE
 from .edge import Edge
 from .graph import connected_groups

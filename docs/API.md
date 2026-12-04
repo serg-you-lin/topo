@@ -764,7 +764,7 @@ there (the `t` of `point_at`); the same for `b`. Each of `a` and `b` is a `Conto
 list of primitives (a ring, or open pieces), or one primitive. Boundaries that
 touch or cross give 0 within float noise: compare with a small threshold (1e-6 mm), never with `== 0`. One
 boundary inside the other gives the distance between the two boundaries, not 0: it is about boundaries, not regions.
-Exact on lines, arcs and circles; on splines and ellipses refined on the true curve.
+It is the nearest of the minima `gaps` finds, on the true curves.
 
 ```python
 cluster = result.clusters[0]
@@ -773,6 +773,33 @@ g.distance       # 0.0 where the inner touches the outer
 ```
 
 **Mutates** nothing. **Raises** `ValueError` if `a` or `b` is empty.
+
+---
+
+### `gaps`
+
+```python
+topo.geometry.gaps(a, b=None, *, within) -> list[Gap]
+```
+
+Every local minimum of the distance between the boundaries `a` and `b` that is at most `within`, nearest first.
+Without `b`, the minima of `a` with itself: between its primitives, inside one curve, between its rings — a neck,
+a slot, two sides of one contour closer than a given width. `a` and `b` are taken as `gap` takes them.
+
+A minimum is a pair of points facing each other (the chord perpendicular to both curves), or a corner or an end
+that no move along either curve brings closer; a crossing is a minimum at 0. Within one curve, two points with less
+than `SAME_POINT` of curve between them are one point: a joint, a tip, a cusp is never a minimum. Two stretches at
+constant distance (parallel lines, concentric arcs, the straight walls of a spline) give one `Gap`, halfway along the
+stretch of `a`, or at the start of `a` when it goes all the way round; constant means within float noise. Found on the
+true curves of every primitive type: pieces with a proved enclosure, a Newton descent on each pair of pieces closer
+than `within`.
+
+```python
+for g in topo.geometry.gaps(contour, within=1.0):
+    g.distance, g.on_a, g.on_b      # where the contour comes closer to itself than 1 mm
+```
+
+**Mutates** nothing. **Raises** `ValueError` if a boundary is empty or `within` is not a finite number >= 0.
 
 ---
 

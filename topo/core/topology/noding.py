@@ -43,7 +43,7 @@ from shapely.geometry import LineString, Point
 
 from .edge import Edge
 from ..geometry.intersections import meeting_points
-from ..geometry.strips import refine_gap
+from ..geometry.distance import refine_gap
 from ..primitives.trim import sub_segment
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import DEFAULT_TOLERANCE, segment_endpoints, segment_is_closed
