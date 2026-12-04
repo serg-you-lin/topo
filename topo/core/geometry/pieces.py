@@ -37,7 +37,9 @@ from .intersections import line_intersection
 
 Point = Tuple[float, float]
 
-PIECE_TURN = math.pi / 4      # a piece turns less: two pieces 90° apart are never neighbours
+# a piece turns less than half the 90° a chord needs to face its own curve: two
+# neighbouring pieces together turn less than 90° and are skipped without a descent
+HALF_QUARTER = math.pi / 4
 _GAUSS = ((-0.906179845938664, 0.236926885056189), (-0.538469310105683, 0.478628670499366),
           (0.0, 0.568888888888889), (0.538469310105683, 0.478628670499366),
           (0.906179845938664, 0.236926885056189))
@@ -160,6 +162,22 @@ class Chain:
     @property
     def n(self) -> int:
         return len(self.spans)
+
+    def may_break(self, u: float) -> bool:
+        """At the border `u` the curve may have a corner or end: an end of an
+        open chain, a joint of two primitives, a closed chain's seam, a knot a
+        spline repeats as often as its degree (no tangent continuity there). At
+        any other border the curve goes on smoothly."""
+        if u != round(u):
+            return False
+        k = int(round(u)) % self.n if self.closed else int(round(u))
+        if k in (0, self.n):
+            return True
+        before, after = self.spans[k - 1], self.spans[k]
+        if before.index != after.index:
+            return True
+        seg = after.seg
+        return seg.knots.count(after.t0) >= seg.degree if isinstance(seg, BSplineSeg) else False
 
     def locate(self, u: float, left: bool = False) -> Tuple[int, float]:
         """(span, t) at the position `u`: at a border the span on the right, or
@@ -319,6 +337,36 @@ def _relative(hull: list, cone, d0: Optional[Point], d1: Optional[Point]):
     return hull, (start - a0, start + cone[1] - a0), (a0, _wrap(a1 - a0))
 
 
+Interval = Tuple[float, float]
+
+
+def _span_of(values) -> Interval:
+    values = list(values)
+    return min(values), max(values)
+
+
+def _times(a: Interval, b: Interval) -> Interval:
+    return _span_of(x * y for x in a for y in b)
+
+
+def _minus(a: Interval, b: Interval) -> Interval:
+    return a[0] - b[1], a[1] - b[0]
+
+
+def _one_sign(v: Interval) -> bool:
+    return v[0] >= 0 or v[1] <= 0
+
+
+def _bends_one_way(c: list) -> bool:
+    """The Bézier `c` bends one way only: its control polygon turns one way
+    only (a Bézier crosses a line no more often than its control polygon does,
+    rational too with positive weights)."""
+    pts = [(x / w, y / w) for x, y, w in c]
+    turns = [(b[0] - a[0]) * (c_[1] - b[1]) - (b[1] - a[1]) * (c_[0] - b[0])
+             for a, b, c_ in zip(pts, pts[1:], pts[2:])]
+    return all(x >= 0 for x in turns) or all(x <= 0 for x in turns)
+
+
 def _spline_piece(c: list):
     pts = [(x / w, y / w) for x, y, w in c]
     if all(q[2] == c[0][2] for q in c):
@@ -332,31 +380,37 @@ def _spline_piece(c: list):
     return _relative(pts, cone, d0, d1)
 
 
-def _formula_piece(span: Span, derivative: list, t0: float, t1: float):
+def _formula_piece(span: Span, derivatives: list, t0: float, t1: float):
     """The box of the piece and the cone of the box of its derivative, both
-    from interval arithmetic, carried by the affine map."""
+    from interval arithmetic, carried by the affine map; with whether it bends
+    one way only (x'y'' − y'x'' keeps one sign: the affine map keeps or flips
+    it everywhere at once)."""
     seg = span.seg
     hull = seg._box(t0, t1)
     s0, s1 = sorted((seg.start_param + seg._sign() * t0, seg.start_param + seg._sign() * t1))
     env = {"t": (s0, s1), **{k: (v, v) for k, v in seg.params}}
-    (xa, xb), (ya, yb) = (_enclose(tree, env) for tree in derivative)
-    if not all(map(math.isfinite, (xa, xb, ya, yb))):
-        return hull, None, None
+    (xa, xb), (ya, yb), xx, yy = (_enclose(tree, env) for tree in derivatives)
+    if not all(map(math.isfinite, (xa, xb, ya, yb) + xx + yy)):
+        return hull, None, None, False
+    one_way = _one_sign(_minus(_times((xa, xb), yy), _times((ya, yb), xx)))
     corners = [seg._map((x, y), translate=False) for x in (xa, xb) for y in (ya, yb)]
     cone = _cone([(seg._sign() * x, seg._sign() * y) for x, y in corners])
-    return _relative(hull, cone, span.at(t0)[1], span.at(t1)[1])
+    return _relative(hull, cone, span.at(t0)[1], span.at(t1)[1]) + (one_way,)
 
 
 def _span_pieces(span: Span) -> List[tuple]:
     """(t0, t1, hull, cone relative to the start angle, (start angle, turn)) in
-    order, each turning less than PIECE_TURN, down to SAME_POINT (a cusp turns
-    at every scale), or until the doubles cannot halve the parameter any more."""
+    order, each bending one way only (a convex arc: a wave cannot hide two
+    troughs in it) and turning less than HALF_QUARTER, down to SAME_POINT (a
+    cusp turns at every scale), or until the doubles cannot halve the
+    parameter any more. A line, an arc, a conic and a clothoid cut at its
+    inflection bend one way as they come."""
     seg, out = span.seg, []
 
-    def small(hull, cone) -> bool:
+    def small(hull, cone, one_way: bool = True) -> bool:
         if _diagonal(hull) <= SAME_POINT:
             return True
-        return cone is not None and cone[1] - cone[0] < PIECE_TURN
+        return one_way and cone is not None and cone[1] - cone[0] < HALF_QUARTER
 
     if span.bezier is not None:
         stack = [(span.t0, span.t1, span.bezier)]
@@ -364,7 +418,7 @@ def _span_pieces(span: Span) -> List[tuple]:
             t0, t1, c = stack.pop()
             hull, cone, ends = _spline_piece(c)
             tm = (t0 + t1) / 2
-            if t0 < tm < t1 and not small(hull, cone):
+            if t0 < tm < t1 and not small(hull, cone, _bends_one_way(c)):
                 left, right = _halves(c)
                 stack += [(tm, t1, right), (t0, tm, left)]
             else:
@@ -379,22 +433,25 @@ def _span_pieces(span: Span) -> List[tuple]:
 
     if _convex(seg):
         def piece(t0, t1):
-            return _convex_piece(span, t0, t1)
+            return _convex_piece(span, t0, t1) + (True,)
         cuts = _first_cuts(span)
     else:
-        derivative = [_diff(tree) for tree in seg._trees] if isinstance(seg, FormulaSeg) else None
+        derivatives = None
+        if isinstance(seg, FormulaSeg):
+            first = [_diff(tree) for tree in seg._trees]
+            derivatives = first + [_diff(tree) for tree in first]
 
         def piece(t0, t1):
-            if derivative is None:
-                return [], None, None
-            return _formula_piece(span, derivative, t0, t1)
+            if derivatives is None:
+                return [], None, None, True
+            return _formula_piece(span, derivatives, t0, t1)
         cuts = [span.t0, span.t1]
     stack = list(reversed(list(zip(cuts, cuts[1:]))))
     while stack:
         t0, t1 = stack.pop()
-        hull, cone, ends = piece(t0, t1)
+        hull, cone, ends, one_way = piece(t0, t1)
         tm = (t0 + t1) / 2
-        if t0 < tm < t1 and not small(hull, cone):
+        if t0 < tm < t1 and not small(hull, cone, one_way):
             stack += [(tm, t1), (t0, tm)]
         else:
             out.append((t0, t1, hull or [span.point(t0), span.point(t1)], cone, ends))

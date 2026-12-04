@@ -347,8 +347,9 @@ def _borders(A: _Side, c: int) -> List[float]:
 
 def _stretch(A: _Side, B: _Side, m: _Min) -> Tuple[float, float, float, float]:
     """(u_lo, u_hi, v at u_lo, v at u_hi): how far the distance stays `m.d`
-    within FLOAT_NOISE along chain `m.ca` around `m.u`, walked piece by piece,
-    the last piece bisected down to the doubles; u_hi − u_lo = n when it goes
+    within FLOAT_NOISE along chain `m.ca` around `m.u`, walked piece by piece
+    (checked at each border and halfway, a sample: a departure and return
+    between two samples is not seen), the last piece bisected down to the doubles; u_hi − u_lo = n when it goes
     all the way round."""
     ch = A.chains[m.ca]
     borders = _borders(A, m.ca)
@@ -366,6 +367,7 @@ def _stretch(A: _Side, B: _Side, m: _Min) -> Tuple[float, float, float, float]:
                 break
             nxt = min(ahead, key=lambda b: abs(b - pos))
             good, nv = holds(nxt, foot)
+            good = good and holds((pos + nxt) / 2, foot)[0]
             if good:
                 pos, foot = nxt, nv
                 if ch.closed and abs(pos - m.u) >= ch.n:
@@ -457,16 +459,23 @@ def _candidates(A: _Side, B: _Side, same: bool, within: float) -> List[Tuple[flo
 
 
 def _seeds(A: _Side, p, B: _Side, q) -> List[Tuple[float, float]]:
-    """The middles of the two pieces, and the nearest pair of their ends and middles."""
+    """The middles of the two pieces; the nearest pair of their ends and
+    middles; and every end where the curve may break (a corner, an open end)
+    with the nearest of the other's three points: a minimum there is the
+    border's own."""
     us = [p.u0, (p.u0 + p.u1) / 2, p.u1]
     vs = [q.u0, (q.u0 + q.u1) / 2, q.u1]
     pa = [A.chains[p.chain].at(A.wrap(p.chain, u))[0] for u in us]
     pb = [B.chains[q.chain].at(B.wrap(q.chain, v))[0] for v in vs]
     best = min(((i, j) for i in range(3) for j in range(3)), key=lambda ij: math.dist(pa[ij[0]], pb[ij[1]]))
-    seeds = [(us[1], vs[1])]
-    if best != (1, 1):
-        seeds.append((us[best[0]], vs[best[1]]))
-    return seeds
+    seeds = [(us[1], vs[1]), (us[best[0]], vs[best[1]])]
+    for i in (0, 2):
+        if A.chains[p.chain].may_break(us[i]):
+            seeds.append((us[i], vs[min(range(3), key=lambda j: math.dist(pa[i], pb[j]))]))
+    for j in (0, 2):
+        if B.chains[q.chain].may_break(vs[j]):
+            seeds.append((us[min(range(3), key=lambda i: math.dist(pa[i], pb[j]))], vs[j]))
+    return list(dict.fromkeys(seeds))
 
 
 def _search(A: _Side, B: _Side, same: bool, within: float, nearest: bool) -> List[_Min]:
@@ -496,7 +505,9 @@ def _point(side: _Side, c: int, u: float) -> Point:
 def _distinct(A: _Side, B: _Side, same: bool, found: List[_Min]) -> List[Gap]:
     """One Gap per minimum: the same pair of points (within SAME_POINT) once,
     a stretch at constant distance once, at its middle."""
-    found.sort(key=lambda m: (m.d, m.ca, m.u, m.cb, m.v))
+    # minima inside both spans first: a stretch at constant distance is made of them,
+    # and a minimum on a corner or an end that lies on it is the stretch's
+    found.sort(key=lambda m: (m.u == round(m.u) or m.v == round(m.v), m.d, m.ca, m.u, m.cb, m.v))
     kept: List[Tuple[_Min, Point, Point]] = []
     stretches: List[Tuple[_Min, float, float]] = []
     out: List[Gap] = []
@@ -511,10 +522,12 @@ def _distinct(A: _Side, B: _Side, same: bool, found: List[_Min]) -> List[Gap]:
                     or same and (m.cb, m.ca) == (s.ca, s.cb) and _inside(A.chains[s.ca], lo, hi, m.v))
                for s, lo, hi in stretches):
             continue
-        lo, hi, _, _ = _stretch(A, B, m)
         ch = A.chains[m.ca]
+        lo = hi = m.u
+        if m.u != round(m.u) and m.v != round(m.v):
+            lo, hi, _, _ = _stretch(A, B, m)
         whole = ch.closed and hi - lo >= ch.n
-        if whole or ch.length(lo, hi, cap=SAME_POINT) >= SAME_POINT:
+        if whole or hi > lo and ch.length(lo, hi, cap=SAME_POINT) >= SAME_POINT:
             stretches.append((m, lo, hi))
             u = 0.0 if whole else _middle(ch, lo, hi)
             v, d = _foot(B, m.cb, m.v, _point(A, m.ca, u))
@@ -560,10 +573,11 @@ def gaps(a, b=None, *, within: float) -> List[Gap]:
     return _distinct(A, B, same, _search(A, B, same, within, nearest=False))
 
 
-def _upper_bound(a: list, b: list) -> float:
-    """The distance between the nearest two ends of primitives, one on each."""
-    pa = np.array([q for seg in a for q in seg.endpoints()])
-    pb = np.array([q for seg in b for q in seg.endpoints()])
+def _upper_bound(A: _Side, B: _Side) -> float:
+    """The distance between the nearest two points where pieces start, one on
+    each boundary: points of the curves, so the minimum is no farther."""
+    pa = np.array([_point(A, p.chain, p.u0) for p in A.pieces])
+    pb = np.array([_point(B, q.chain, q.u0) for q in B.pieces])
     tree = shapely.STRtree(shapely.points(pb))
     _, dist = tree.query_nearest(shapely.points(pa), return_distance=True)
     return float(dist.min())
@@ -582,8 +596,8 @@ def gap(a, b) -> Gap:
     a, b = _primitives(a), _primitives(b)
     if not a or not b:
         raise ValueError("gap(): empty boundary")
-    within = _upper_bound(a, b)
     A, B = _Side(a), _Side(b)
+    within = _upper_bound(A, B)
     found = _distinct(A, B, False, _search(A, B, False, within + FLOAT_NOISE, nearest=True))
     if found:
         return found[0]

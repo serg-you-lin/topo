@@ -97,6 +97,16 @@ class TestBetweenTwo(unittest.TestCase):
         self.assertEqual(found[2].on_a, (0.0, 0.0))
 
 
+    def test_a_flat_wave_hides_no_trough(self):
+        # its tangents stay within 6° of the line, yet it has three troughs and
+        # its start rises: a piece bends one way only, so each trough is found
+        wave = FormulaSeg("t", "0.1*sin(t)", 0.0, 6 * math.pi)
+        found = G.gaps(wave, LineSeg((-1, -2), (20, -2)), within=5)
+        self.assertEqual([round(g.distance, 9) for g in found], [1.9, 1.9, 1.9, 2.0])
+        self.assertEqual([round(g.on_a[0], 6) for g in found[:3]],
+                         [round((1.5 + 2 * k) * math.pi, 6) for k in range(3)])
+
+
 class TestWithinOne(unittest.TestCase):
 
     def test_a_rectangle_faces_itself_across_both_ways(self):
