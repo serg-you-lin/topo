@@ -39,9 +39,6 @@ NOT_THRESHOLDS = {
     ("topo_pdf/geometry_adapter.py", "num_segments"): "experimental PDF adapter, frozen",
     ("topo_pdf/sanitize.py", "PDF_SNAP"): "experimental PDF adapter, frozen: a format's threshold stays in its adapter",
     ("topo/core/primitives/formula.py", "_INITIAL_PIECES"): "FormulaSeg's adaptive polygon, not by proof",
-    ("topo/core/geometry/distance.py", "_WALK"):
-        "step of the walk along a stretch at constant distance, each end then bisected; "
-        "a break in the stretch shorter than the step is walked over",
 }
 
 # caps of a converging method: the precision is given by the method, the cap only stops a case that does not converge
@@ -50,10 +47,6 @@ CONVERGENCE = {
     ("topo/core/geometry/regions.py", "_ONTO_STEPS"): "Newton, stops earlier at FLOAT_NOISE",
     ("topo/core/primitives/clothoid.py", "_MAX_TERMS"): "Fresnel series, stops earlier at the term below epsilon",
     ("topo/core/primitives/formula.py", "_MAX_DEPTH"): "halvings of a stretch: 2^-30 of the stretch",
-    ("topo/core/geometry/distance.py", "_ITERATIONS"): "Newton, stops earlier when a step no longer moves",
-    ("topo/core/geometry/distance.py", "_STEP_TOL"):
-        "Newton's no-progress stop: 1e-13 of a span, below FLOAT_NOISE on any span shorter than 1e7 mm",
-    ("topo/core/geometry/pieces.py", "_MAX_DEPTH"): "halvings of a piece, stops earlier at SAME_POINT: 2^-60 of a span",
 }
 
 # to be removed (TODO "Numbers of the primitives that escaped precision", points b and c): when the number disappears, test_the_exceptions_still_exist asks to remove the line

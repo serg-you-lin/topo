@@ -38,7 +38,6 @@ from .intersections import line_intersection
 Point = Tuple[float, float]
 
 PIECE_TURN = math.pi / 4      # a piece turns less: two pieces 90° apart are never neighbours
-_MAX_DEPTH = 60
 _GAUSS = ((-0.906179845938664, 0.236926885056189), (-0.538469310105683, 0.478628670499366),
           (0.0, 0.568888888888889), (0.538469310105683, 0.478628670499366),
           (0.906179845938664, 0.236926885056189))
@@ -331,7 +330,8 @@ def _spline_piece(c: list):
 def _span_pieces(span: Span, size: float) -> List[tuple]:
     """(t0, t1, hull, cone relative to the start angle, (start angle, turn)) in
     order, each smaller than `size` and turning less than PIECE_TURN, down to
-    SAME_POINT (a cusp turns at every scale)."""
+    SAME_POINT (a cusp turns at every scale), or until the doubles cannot halve
+    the parameter any more."""
     seg, out = span.seg, []
 
     def small(hull, cone) -> bool:
@@ -341,14 +341,14 @@ def _span_pieces(span: Span, size: float) -> List[tuple]:
         return diag <= size and cone is not None and cone[1] - cone[0] < PIECE_TURN
 
     if span.bezier is not None:
-        stack = [(span.t0, span.t1, span.bezier, 0)]
+        stack = [(span.t0, span.t1, span.bezier)]
         while stack:
-            t0, t1, c, depth = stack.pop()
+            t0, t1, c = stack.pop()
             hull, cone, ends = _spline_piece(c)
-            if depth < _MAX_DEPTH and not small(hull, cone):
+            tm = (t0 + t1) / 2
+            if t0 < tm < t1 and not small(hull, cone):
                 left, right = _halves(c)
-                tm = (t0 + t1) / 2
-                stack += [(tm, t1, right, depth + 1), (t0, tm, left, depth + 1)]
+                stack += [(tm, t1, right), (t0, tm, left)]
             else:
                 out.append((t0, t1, hull, cone, ends))
         return out
@@ -370,13 +370,13 @@ def _span_pieces(span: Span, size: float) -> List[tuple]:
             hull = seg._box(t0, t1) if isinstance(seg, FormulaSeg) else []
             return hull, None, None
         cuts = [span.t0, span.t1]
-    stack = [(t0, t1, 0) for t0, t1 in reversed(list(zip(cuts, cuts[1:])))]
+    stack = list(reversed(list(zip(cuts, cuts[1:]))))
     while stack:
-        t0, t1, depth = stack.pop()
+        t0, t1 = stack.pop()
         hull, cone, ends = piece(t0, t1)
-        if depth < _MAX_DEPTH and not small(hull, cone):
-            tm = (t0 + t1) / 2
-            stack += [(tm, t1, depth + 1), (t0, tm, depth + 1)]
+        tm = (t0 + t1) / 2
+        if t0 < tm < t1 and not small(hull, cone):
+            stack += [(tm, t1), (t0, tm)]
         else:
             out.append((t0, t1, hull or [span.point(t0), span.point(t1)], cone, ends))
     return out

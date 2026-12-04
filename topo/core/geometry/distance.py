@@ -35,9 +35,6 @@ from .pieces import Chain, ChainPieces, Piece, chain_pieces, chains
 Point = Tuple[float, float]
 
 _QUARTER = math.pi / 2
-_STEP_TOL = 1e-13        # a step smaller than this (in spans) is no progress
-_ITERATIONS = 200
-_WALK = 1 / 16           # step of the walk along a stretch, in spans
 
 
 @dataclass(frozen=True)
@@ -126,56 +123,83 @@ def _evaluate(A: _Side, ca: int, u: float, B: _Side, cb: int, v: float,
     return P, P1, P2, Q, Q1, Q2, r, 0.5 * (r[0] * r[0] + r[1] * r[1])
 
 
+def _bounded(x: float, box: Tuple[float, float]) -> float:
+    return min(max(x, box[0]), box[1])
+
+
+def _onto_border(A: _Side, ca: int, u: float, box_u: Tuple[float, float], du: float,
+                 B: _Side, cb: int, v: float, box_v: Tuple[float, float], dv: float,
+                 f: float) -> Tuple[float, float]:
+    """Where the descent stops, the border each coordinate heads for, if the
+    value there is not above the last bit of `f`: a descent stops a hair short
+    of a border when the last step no longer changes the value."""
+    for move_u, move_v in ((True, True), (True, False), (False, True)):
+        nu = (box_u[1] if du > 0 else box_u[0]) if move_u and du else u
+        nv = (box_v[1] if dv > 0 else box_v[0]) if move_v and dv else v
+        if (nu, nv) != (u, v) and _evaluate(A, ca, nu, B, cb, nv, box_u, box_v)[-1] <= f + math.ulp(f):
+            return nu, nv
+    return u, v
+
+
 def _descend(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
              B: _Side, cb: int, v: float, box_v: Tuple[float, float]) -> Tuple[float, float]:
-    """Damped Newton (Levenberg-Marquardt) on ½|A(u) − B(v)|², u in `box_u`,
-    v in `box_v`; only steps that lower it are taken."""
-    lam = 1e-9
-    (u0, u1), (v0, v1) = box_u, box_v
+    """Newton on ½|A(u) − B(v)|², u in `box_u`, v in `box_v`, a step halved
+    until it lowers the value. Where Newton has no minimum (the Hessian is not
+    positive) the step goes downhill to the border of the box. Stops when no
+    step lowers it, down to the doubles: the step no longer moves the point,
+    or Newton promises less than the last bit of the value."""
     P, P1, P2, Q, Q1, Q2, r, f = _evaluate(A, ca, u, B, cb, v, box_u, box_v)
-    for _ in range(_ITERATIONS):
+    while True:
         g1 = r[0] * P1[0] + r[1] * P1[1]
         g2 = -(r[0] * Q1[0] + r[1] * Q1[1])
         h11 = P1[0] ** 2 + P1[1] ** 2 + r[0] * P2[0] + r[1] * P2[1]
         h22 = Q1[0] ** 2 + Q1[1] ** 2 - r[0] * Q2[0] - r[1] * Q2[1]
         h12 = -(P1[0] * Q1[0] + P1[1] * Q1[1])
         # a coordinate on its border, pushed outwards, stays there: Newton on the other
-        stop_u = (u == u0 and g1 > 0) or (u == u1 and g1 < 0)
-        stop_v = (v == v0 and g2 > 0) or (v == v1 and g2 < 0)
-        if stop_u and stop_v:
-            break
-        if stop_u:
+        if (u == box_u[0] and g1 > 0) or (u == box_u[1] and g1 < 0):
             g1, h11, h12 = 0.0, 1.0, 0.0
-        if stop_v:
+        if (v == box_v[0] and g2 > 0) or (v == box_v[1] and g2 < 0):
             g2, h22, h12 = 0.0, 1.0, 0.0
-        moved = False
-        while lam < 1e14:
-            a11, a22 = h11 + lam * (abs(h11) + 1.0), h22 + lam * (abs(h22) + 1.0)
-            det = a11 * a22 - h12 * h12
-            if det > 0 and a11 > 0:
-                nu = min(max(u + (-g1 * a22 + g2 * h12) / det, u0), u1)
-                nv = min(max(v + (-g2 * a11 + g1 * h12) / det, v0), v1)
-                cand = _evaluate(A, ca, nu, B, cb, nv, box_u, box_v)
-                if cand[-1] <= f:
-                    step = abs(nu - u) + abs(nv - v)
-                    u, v = nu, nv
-                    P, P1, P2, Q, Q1, Q2, r, f = cand
-                    lam = max(lam / 10, 1e-12)
-                    moved = step > _STEP_TOL
-                    break
-            lam *= 10
-        if not moved:
-            break
+        det = h11 * h22 - h12 * h12
+        if h11 > 0 and det > 0:
+            du, dv = (-g1 * h22 + g2 * h12) / det, (-g2 * h11 + g1 * h12) / det
+            if -(g1 * du + g2 * dv) / 2 <= math.ulp(f):
+                return _onto_border(A, ca, u, box_u, du, B, cb, v, box_v, dv, f)
+        else:
+            du, dv = -g1, -g2
+            room = [(box[1] - x if dx > 0 else x - box[0]) / abs(dx)
+                    for x, dx, box in ((u, du, box_u), (v, dv, box_v)) if dx]
+            if not room:
+                break
+            du, dv = du * max(room), dv * max(room)
+        while True:
+            nu, nv = _bounded(u + du, box_u), _bounded(v + dv, box_v)
+            if (nu, nv) == (u, v):
+                return _onto_border(A, ca, u, box_u, -g1, B, cb, v, box_v, -g2, f)
+            cand = _evaluate(A, ca, nu, B, cb, nv, box_u, box_v)
+            if cand[-1] < f:
+                break
+            du, dv = du / 2, dv / 2
+        u, v = nu, nv
+        P, P1, P2, Q, Q1, Q2, r, f = cand
     return u, v
 
 
-def _holds(r: Point, ch: Chain, u: float, sign: float) -> bool:
+def _holds(r: Point, f: float, ch: Chain, u: float, sign: float) -> bool:
     """At the border of spans `u`, neither way along the curve brings the two
-    closer (one way at an open end). `sign`: +1 for the point of `a`, −1 for
-    that of `b`."""
+    closer (one way at an open end): going down, Newton on that side promises
+    no more than the last bit of ½|A − B|² = `f`. `sign`: +1 for the point of
+    `a`, −1 for that of `b`."""
     for after, way in ((True, 1.0), (False, -1.0)):
         side = ch.side(round(u), after)
-        if side is not None and way * sign * (r[0] * side[0][0] + r[1] * side[0][1]) < 0:
+        if side is None:
+            continue
+        (d1, d2) = side
+        g = way * sign * (r[0] * d1[0] + r[1] * d1[1])
+        if g >= 0:
+            continue
+        h = d1[0] ** 2 + d1[1] ** 2 + sign * (r[0] * d2[0] + r[1] * d2[1])
+        if h <= 0 or g * g / h / 2 > math.ulp(f):
             return False
     return True
 
@@ -228,7 +252,7 @@ def _minimum(A: _Side, p: Piece, u: float, B: _Side, q: Piece, v: float) -> Opti
         border = False
         for pos, box, ch, sign in ((u, box_u, A.chains[ca], 1.0), (v, box_v, B.chains[cb], -1.0)):
             if pos in box:
-                if not _holds(r, ch, pos, sign):
+                if not _holds(r, f, ch, pos, sign):
                     return None
                 border = True
         if border:
@@ -251,55 +275,113 @@ def _minimum(A: _Side, p: Piece, u: float, B: _Side, q: Piece, v: float) -> Opti
 # --- A stretch at constant distance ---
 
 def _foot(B: _Side, cb: int, v: float, X: Point) -> Tuple[float, float]:
-    """(v, distance) of the point of chain `cb` nearest `X`, descending from `v`."""
+    """(v, distance) of the point of chain `cb` nearest `X`, descending from `v`:
+    Newton inside the span it is on, a step halved until it lowers the value;
+    stopped on the border of the span and pushed out, it goes on in the next
+    one. Stops, as `_descend`, down to the doubles."""
     ch = B.chains[cb]
-    for _ in range(_ITERATIONS):
-        Q, Q1, Q2 = ch.at(v)
+
+    def at(v: float, box: Tuple[float, float]):
+        Q, Q1, Q2 = ch.at(v, left=v == box[1])
         r = (X[0] - Q[0], X[1] - Q[1])
-        g = -(r[0] * Q1[0] + r[1] * Q1[1])
-        h = Q1[0] ** 2 + Q1[1] ** 2 - r[0] * Q2[0] - r[1] * Q2[1]
-        step = -g / h if h > 0 else -math.copysign(0.01, g)
-        step = max(-0.5, min(0.5, step))
-        nv = B.wrap(cb, v + step)
-        while math.dist(X, ch.at(nv)[0]) > math.hypot(*r) and abs(nv - v) > _STEP_TOL:
+        return -(r[0] * Q1[0] + r[1] * Q1[1]), Q1[0] ** 2 + Q1[1] ** 2 - r[0] * Q2[0] - r[1] * Q2[1], \
+            (r[0] * r[0] + r[1] * r[1]) / 2
+
+    while True:
+        k = min(math.floor(v), ch.n - 1)
+        box = (float(k), k + 1.0)
+        g = at(v, box)[0]
+        if v == box[1] and g < 0:              # it goes on forward
+            if not ch.closed and k == ch.n - 1:
+                break
+            v = 0.0 if k == ch.n - 1 else v
+            box = (v, v + 1.0)
+        elif v == box[0] and g > 0:            # it goes on back
+            if not ch.closed and k == 0:
+                break
+            v = float(ch.n) if k == 0 else v
+            box = (v - 1.0, v)
+        new = _span_foot(at, v, box)
+        if new == v:
+            break
+        v = new
+    return v, math.sqrt(2 * at(v, (v, v))[2])
+
+
+def _span_foot(at, v: float, box: Tuple[float, float]) -> float:
+    """The descent of `_foot` inside one span."""
+    while True:
+        g, h, f = at(v, box)
+        if g == 0 or (v == box[0] and g > 0) or (v == box[1] and g < 0):
+            return v
+        if h > 0:
+            step = -g / h
+            if g * g / h / 2 <= math.ulp(f):
+                break
+        else:
+            step = (box[1] if g < 0 else box[0]) - v
+        while True:
+            nv = _bounded(v + step, box)
+            if nv == v or at(nv, box)[2] < f:
+                break
             step /= 2
-            nv = B.wrap(cb, v + step)
-        if abs(nv - v) <= _STEP_TOL:
+        if nv == v:
             break
         v = nv
-    return v, math.dist(X, ch.at(v)[0])
+    # a hair short of the border it heads for: onto it, if no higher than the last bit
+    end = box[1] if g < 0 else box[0]
+    if end != v and at(end, box)[2] <= f + math.ulp(f):
+        return end
+    return v
+
+
+def _borders(A: _Side, c: int) -> List[float]:
+    """The borders of the pieces of chain `c`, in order (a closed chain also
+    one lap before and after)."""
+    ch = A.chains[c]
+    own = sorted({p.u0 for p in A.cut[c].pieces} | {float(ch.n)})
+    if not ch.closed:
+        return own
+    return [b - ch.n for b in own] + own + [b + ch.n for b in own]
 
 
 def _stretch(A: _Side, B: _Side, m: _Min) -> Tuple[float, float, float, float]:
     """(u_lo, u_hi, v at u_lo, v at u_hi): how far the distance stays `m.d`
-    within FLOAT_NOISE along chain `m.ca` around `m.u`; u_hi − u_lo = n when it
-    goes all the way round."""
+    within FLOAT_NOISE along chain `m.ca` around `m.u`, walked piece by piece,
+    the last piece bisected down to the doubles; u_hi − u_lo = n when it goes
+    all the way round."""
     ch = A.chains[m.ca]
+    borders = _borders(A, m.ca)
     ends = []
+
+    def holds(u: float, near: float) -> Tuple[bool, float]:
+        nv, nd = _foot(B, m.cb, near, ch.at(A.wrap(m.ca, u))[0])
+        return abs(nd - m.d) <= FLOAT_NOISE, nv
+
     for direction in (1.0, -1.0):
-        pos, foot, travelled = m.u, m.v, 0.0
+        pos, foot = m.u, m.v
         while True:
-            nxt = pos + direction * _WALK
-            if not ch.closed:
-                nxt = min(max(nxt, 0.0), float(ch.n))
-                if nxt == pos:
-                    break
-            nv, nd = _foot(B, m.cb, foot, ch.at(A.wrap(m.ca, nxt))[0])
-            if abs(nd - m.d) <= FLOAT_NOISE:
+            ahead = [b for b in borders if (b - pos) * direction > 0]
+            if not ahead:
+                break
+            nxt = min(ahead, key=lambda b: abs(b - pos))
+            good, nv = holds(nxt, foot)
+            if good:
                 pos, foot = nxt, nv
-                travelled += _WALK
-                if ch.closed and travelled >= ch.n:
+                if ch.closed and abs(pos - m.u) >= ch.n:
                     return 0.0, float(ch.n), m.v, m.v
                 continue
-            good, bad = pos, nxt
-            for _ in range(50):
-                mid = (good + bad) / 2
-                mv, md = _foot(B, m.cb, foot, ch.at(A.wrap(m.ca, mid))[0])
-                if abs(md - m.d) <= FLOAT_NOISE:
-                    good, foot = mid, mv
+            good_u, bad_u = pos, nxt
+            while True:
+                mid = (good_u + bad_u) / 2
+                if mid in (good_u, bad_u):
+                    break
+                ok, mv = holds(mid, foot)
+                if ok:
+                    good_u, foot = mid, mv
                 else:
-                    bad = mid
-            pos = good
+                    bad_u = mid
+            pos = good_u
             break
         k = round(pos)
         if math.dist(ch.at(A.wrap(m.ca, pos))[0], ch.at(A.wrap(m.ca, k))[0]) <= FLOAT_NOISE:
@@ -314,24 +396,25 @@ def _stretch(A: _Side, B: _Side, m: _Min) -> Tuple[float, float, float, float]:
 
 
 def _middle(ch: Chain, lo: float, hi: float) -> float:
-    """The position halfway along the curve from `lo` to `hi`."""
+    """The position halfway along the curve from `lo` to `hi`, bisected down to the doubles."""
     half = ch.length(lo, hi) / 2
     a, b = lo, hi
-    for _ in range(60):
+    while True:
         m = (a + b) / 2
+        if m in (a, b):
+            return m
         if ch.length(lo, m) < half:
             a = m
         else:
             b = m
-    return (a + b) / 2
 
 
 def _inside(ch: Chain, lo: float, hi: float, u: float) -> bool:
     if not ch.closed:
-        return lo - 1e-9 <= u <= hi + 1e-9
+        return lo <= u <= hi
     if hi - lo >= ch.n:
         return True
-    return (u - lo) % ch.n <= (hi - lo) + 1e-9
+    return (u - lo) % ch.n <= hi - lo
 
 
 # --- The search ---
