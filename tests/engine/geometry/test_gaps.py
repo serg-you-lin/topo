@@ -9,6 +9,7 @@ import unittest
 import topo
 from topo.core.geometry.measure import FLOAT_NOISE
 from topo.core.primitives import BSplineSeg, CircleSeg, LineSeg
+from topo.core.primitives.formula import FormulaSeg
 
 G = topo.geometry
 
@@ -79,6 +80,23 @@ class TestBetweenTwo(unittest.TestCase):
             self.assertLessEqual(math.dist(p, at), FLOAT_NOISE)
 
 
+    def test_an_end_and_a_trough_of_one_spline_piece(self):
+        # one Bézier span of degree 5 advancing left to right: its trough faces the
+        # line, and so does its end, where the curve rises going back
+        wave = BSplineSeg(5, [(0, 0), (1, -2), (2, 2), (3, -2), (4, 2), (5, 0)], [0.0] * 6 + [1.0] * 6)
+        found = G.gaps(wave, LineSeg((-1, -3), (6, -3)), within=10)
+        self.assertEqual(len(found), 2)
+        self.assertAlmostEqual(found[1].distance, 3.0, places=9)
+        self.assertEqual((found[1].index_a, found[1].t_a), (0, 1.0))
+
+    def test_a_formula_curve(self):
+        found = G.gaps(FormulaSeg("t", "sin(t)", 0.0, 4 * math.pi), LineSeg((-1, -2), (14, -2)), within=5)
+        self.assertEqual([round(g.distance, 9) for g in found], [1.0, 1.0, 2.0])
+        self.assertAlmostEqual(found[0].on_a[0], 3 * math.pi / 2, places=6)
+        self.assertAlmostEqual(found[1].on_a[0], 7 * math.pi / 2, places=6)
+        self.assertEqual(found[2].on_a, (0.0, 0.0))
+
+
 class TestWithinOne(unittest.TestCase):
 
     def test_a_rectangle_faces_itself_across_both_ways(self):
@@ -96,8 +114,9 @@ class TestWithinOne(unittest.TestCase):
         self.assertEqual([round(g.distance, 9) for g in found], [1.0, 2.0])
         self.assertAlmostEqual(found[0].on_a[1], 6.0, places=6)
 
-    def test_a_circle_has_none(self):
+    def test_a_circle_or_an_ellipse_has_none(self):
         self.assertEqual(G.gaps(G.circle(5), within=100), [])
+        self.assertEqual(G.gaps(G.ellipse(10, 4), within=100), [])
 
     def test_a_crossing_of_one_ring(self):
         found = G.gaps(G.polygon([(0, 0), (10, 10), (10, 0), (0, 10)]), within=1)

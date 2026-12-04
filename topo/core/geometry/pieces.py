@@ -17,8 +17,8 @@ and a clothoid without an inflection are convex, so a piece turning less than
 π lies in the triangle of its ends and the meeting of its end tangents; a
 spline piece lies in the hull of its control points and its tangent in the
 cone of the differences of consecutive ones (of every P_i − P_j, i > j, when
-rational with positive weights); a formula
-piece in the box of interval arithmetic, with no bound on its tangent.
+rational with positive weights); a formula piece in the box of interval
+arithmetic, and its tangent in the box of its derivative's.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from typing import List, Optional, Sequence, Tuple
 from ...precision import SAME_POINT
 from ..primitives.clothoid import ClothoidSeg
 from ..primitives.conics import EllipseSeg, HyperbolaSeg, ParabolaSeg
-from ..primitives.formula import FormulaSeg
+from ..primitives.formula import FormulaSeg, _diff, _enclose
 from ..primitives.line import LineSeg
 from ..primitives.spline import BSplineSeg, _halves
 from .intersections import line_intersection
@@ -309,6 +309,16 @@ def _convex_piece(span: Span, t0: float, t1: float):
     return ([p0, p1] if apex is None else [p0, apex, p1]), (min(0.0, turn), max(0.0, turn)), (a0, turn)
 
 
+def _relative(hull: list, cone, d0: Optional[Point], d1: Optional[Point]):
+    """(hull, cone relative to the start angle, (start angle, turn)) from the
+    cone (start, width) and the tangents at the two ends."""
+    a0, a1 = (None if d is None else _angle(d) for d in (d0, d1))
+    if cone is None or a0 is None or a1 is None:
+        return hull, None, None
+    start = cone[0] + 2 * math.pi * round((a0 - cone[0] - cone[1] / 2) / (2 * math.pi))
+    return hull, (start - a0, start + cone[1] - a0), (a0, _wrap(a1 - a0))
+
+
 def _spline_piece(c: list):
     pts = [(x / w, y / w) for x, y, w in c]
     if all(q[2] == c[0][2] for q in c):
@@ -319,26 +329,34 @@ def _spline_piece(c: list):
                       for i in range(len(pts)) for j in range(i)])
     d0 = next(((b[0] - a[0], b[1] - a[1]) for a, b in zip(pts, pts[1:]) if a != b), None)
     d1 = next(((b[0] - a[0], b[1] - a[1]) for a, b in zip(pts[-2::-1], pts[::-1]) if a != b), None)
-    if cone is None or d0 is None or d1 is None:
-        return pts, None, None
-    a0 = _angle(d0)
-    start = cone[0] + 2 * math.pi * round((a0 - cone[0] - cone[1] / 2) / (2 * math.pi))
-    lo, hi = start - a0, start + cone[1] - a0
-    return pts, (lo, hi), (a0, _wrap(_angle(d1) - a0))
+    return _relative(pts, cone, d0, d1)
 
 
-def _span_pieces(span: Span, size: float) -> List[tuple]:
+def _formula_piece(span: Span, derivative: list, t0: float, t1: float):
+    """The box of the piece and the cone of the box of its derivative, both
+    from interval arithmetic, carried by the affine map."""
+    seg = span.seg
+    hull = seg._box(t0, t1)
+    s0, s1 = sorted((seg.start_param + seg._sign() * t0, seg.start_param + seg._sign() * t1))
+    env = {"t": (s0, s1), **{k: (v, v) for k, v in seg.params}}
+    (xa, xb), (ya, yb) = (_enclose(tree, env) for tree in derivative)
+    if not all(map(math.isfinite, (xa, xb, ya, yb))):
+        return hull, None, None
+    corners = [seg._map((x, y), translate=False) for x in (xa, xb) for y in (ya, yb)]
+    cone = _cone([(seg._sign() * x, seg._sign() * y) for x, y in corners])
+    return _relative(hull, cone, span.at(t0)[1], span.at(t1)[1])
+
+
+def _span_pieces(span: Span) -> List[tuple]:
     """(t0, t1, hull, cone relative to the start angle, (start angle, turn)) in
-    order, each smaller than `size` and turning less than PIECE_TURN, down to
-    SAME_POINT (a cusp turns at every scale), or until the doubles cannot halve
-    the parameter any more."""
+    order, each turning less than PIECE_TURN, down to SAME_POINT (a cusp turns
+    at every scale), or until the doubles cannot halve the parameter any more."""
     seg, out = span.seg, []
 
     def small(hull, cone) -> bool:
-        diag = _diagonal(hull)
-        if diag <= SAME_POINT:
+        if _diagonal(hull) <= SAME_POINT:
             return True
-        return diag <= size and cone is not None and cone[1] - cone[0] < PIECE_TURN
+        return cone is not None and cone[1] - cone[0] < PIECE_TURN
 
     if span.bezier is not None:
         stack = [(span.t0, span.t1, span.bezier)]
@@ -355,20 +373,21 @@ def _span_pieces(span: Span, size: float) -> List[tuple]:
 
     if isinstance(seg, LineSeg):
         p0, p1 = span.point(span.t0), span.point(span.t1)
-        n = 1 if not math.isfinite(size) else max(1, math.ceil(math.dist(p0, p1) / size))
         a = _angle((p1[0] - p0[0], p1[1] - p0[1]))
         cone, ends = ((0.0, 0.0), (a, 0.0)) if a is not None else (None, None)
-        ts = [span.t0 + (span.t1 - span.t0) * k / n for k in range(n + 1)]
-        return [(a_, b_, [span.point(a_), span.point(b_)], cone, ends) for a_, b_ in zip(ts, ts[1:])]
+        return [(span.t0, span.t1, [p0, p1], cone, ends)]
 
     if _convex(seg):
         def piece(t0, t1):
             return _convex_piece(span, t0, t1)
         cuts = _first_cuts(span)
     else:
+        derivative = [_diff(tree) for tree in seg._trees] if isinstance(seg, FormulaSeg) else None
+
         def piece(t0, t1):
-            hull = seg._box(t0, t1) if isinstance(seg, FormulaSeg) else []
-            return hull, None, None
+            if derivative is None:
+                return [], None, None
+            return _formula_piece(span, derivative, t0, t1)
         cuts = [span.t0, span.t1]
     stack = list(reversed(list(zip(cuts, cuts[1:]))))
     while stack:
@@ -410,8 +429,8 @@ def _sparse(values: list, op) -> list:
     return table
 
 
-def chain_pieces(ci: int, chain: Chain, size: float) -> ChainPieces:
-    """The pieces of `chain`, each smaller than `size`, with the tangent
+def chain_pieces(ci: int, chain: Chain) -> ChainPieces:
+    """The pieces of `chain`, with the tangent
     unwrapped along the chain: a corner turns by less than π either way."""
     pieces: List[Piece] = []
     lo, hi = [], []
@@ -419,7 +438,7 @@ def chain_pieces(ci: int, chain: Chain, size: float) -> ChainPieces:
     first: Optional[float] = None
     for j, span in enumerate(chain.spans):
         h = span.t1 - span.t0
-        for t0, t1, hull, cone, ends in _span_pieces(span, size):
+        for t0, t1, hull, cone, ends in _span_pieces(span):
             u0, u1 = j + (t0 - span.t0) / h, j + (t1 - span.t0) / h
             if cone is None or ends is None:
                 pieces.append(Piece(ci, len(pieces), u0, u1, hull, -math.inf, math.inf))

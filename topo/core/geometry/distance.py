@@ -77,10 +77,10 @@ def refine_gap(a: Sequence, b: Sequence, on_a: Point, on_b: Point) -> Gap:
 # --- One boundary, cut ---
 
 class _Side:
-    def __init__(self, segments: list, size: float):
+    def __init__(self, segments: list):
         self.segments = segments
         self.chains: List[Chain] = [ch for _, ch in chains(segments)]
-        self.cut: List[ChainPieces] = [chain_pieces(i, ch, size) for i, ch in enumerate(self.chains)]
+        self.cut: List[ChainPieces] = [chain_pieces(i, ch) for i, ch in enumerate(self.chains)]
         self.pieces = [p for c in self.cut for p in c.pieces]
 
     def wrap(self, c: int, u: float) -> float:
@@ -555,9 +555,8 @@ def gaps(a, b=None, *, within: float) -> List[Gap]:
     b = a if same else _primitives(b)
     if not a or not b:
         raise ValueError("gaps(): empty boundary")
-    size = within / 2 if within > 0 else math.inf
-    A = _Side(a, size)
-    B = A if same else _Side(b, size)
+    A = _Side(a)
+    B = A if same else _Side(b)
     return _distinct(A, B, same, _search(A, B, same, within, nearest=False))
 
 
@@ -584,8 +583,7 @@ def gap(a, b) -> Gap:
     if not a or not b:
         raise ValueError("gap(): empty boundary")
     within = _upper_bound(a, b)
-    size = within / 2 if within > 0 else math.inf
-    A, B = _Side(a, size), _Side(b, size)
+    A, B = _Side(a), _Side(b)
     found = _distinct(A, B, False, _search(A, B, False, within + FLOAT_NOISE, nearest=True))
     if found:
         return found[0]
