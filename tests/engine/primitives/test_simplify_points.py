@@ -120,6 +120,20 @@ class TestGuarantees(unittest.TestCase):
         self.assertEqual(out, [LineSeg(start=(0.0, 0.0), end=(3.0, 4.0))])
 
 
+    def test_009_a_round_bend_is_not_a_corner(self):
+        # two lines joined by an arc of radius 2.8 turning 40°, shorter than
+        # `scale`, sampled every 0.05: a sharp corner there is 0.18 from the arc
+        r, turn, step = 2.8, math.radians(40), 0.05
+        pts = [(x * step - 10, 0.0) for x in range(200)]
+        n = round(r * turn / step)
+        pts += [(r * math.sin(turn * i / n), r - r * math.cos(turn * i / n)) for i in range(n)]
+        end = (r * math.sin(turn), r - r * math.cos(turn))
+        pts += [(end[0] + i * step * math.cos(turn), end[1] + i * step * math.sin(turn)) for i in range(201)]
+        for corner_turn_deg in (35, None):
+            with self.subTest(corner_turn_deg=corner_turn_deg):
+                out = simplify_points(pts, tolerance=0.05, scale=2.0, closed=False, corner_turn_deg=corner_turn_deg)
+                self.assertLessEqual(_max_distance(out, pts), 0.05 + 1e-6)
+
 class TestFlatTopUnderMotion(unittest.TestCase):
     """a DP side is inside a curve if the turns at its ends all go the same way. A
     flat top parallel to the chord keeps all its points (tie in Douglas-Peucker):

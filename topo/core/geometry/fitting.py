@@ -26,7 +26,7 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
-from ..primitives.line import LineSeg
+from ..primitives.line import LineSeg, distance_to_segment
 from ..primitives.spline import BSplineSeg
 from ..primitives.mathseg import MathSeg, Point
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, is_arc
@@ -373,10 +373,26 @@ def _line_turn(a: _Part, b: _Part) -> float:
 def _is_rounding(part: _Part, before: _Part, after: _Part, tolerance: float,
                  corner_turn_deg: Optional[float]) -> bool:
     """The curved piece between the lines `before` and `after` is the blunting of a corner."""
-    if corner_turn_deg is not None:
-        return _line_turn(before, after) >= corner_turn_deg
+    if corner_turn_deg is not None and _line_turn(before, after) < corner_turn_deg:
+        return False
     lines = [(before.points[0], before.points[-1]), (after.points[0], after.points[-1])]
     return all(min(abs(offset_from_line(q, a, b)) for a, b in lines) <= tolerance for q in part.points)
+
+
+def _corner(a: _Part, b: _Part, between: List[Point], tolerance: float, scale: float) -> Optional[Point]:
+    """Where the lines `a` and `b` meet (least-squares lines), if within `scale`
+    of their joint and every point (theirs and the `between` ones of a rounding
+    they replace) stays within `tolerance` of the two sides through it."""
+    joint_a, joint_b = a.points[-1], b.points[0]
+    corner = _crossing(_line_fit(a.points), _line_fit(b.points))
+    if corner is None or math.dist(corner, joint_a) > scale + math.dist(joint_a, joint_b):
+        return None
+    side_a, side_b = (a.points[0], corner), (corner, b.points[-1])
+    if not (within_chord(a.points[:-1] + [corner], tolerance) and within_chord([corner] + b.points[1:], tolerance)):
+        return None
+    if any(min(distance_to_segment(q, *side_a), distance_to_segment(q, *side_b)) > tolerance for q in between):
+        return None
+    return corner
 
 
 def _restore_corners(parts: List[_Part], closed: bool, tolerance: float, scale: float,
@@ -384,18 +400,19 @@ def _restore_corners(parts: List[_Part], closed: bool, tolerance: float, scale: 
     """The sharp corners that sampling blunted. A curved piece shorter than `scale`
     between two lines that turn by at least `corner_turn_deg` (with `None`: whose
     points are within `tolerance` of one line or the other) is the rounding of a
-    corner: it disappears. Then between two consecutive lines the common vertex
-    goes to the least-squares intersection of the two lines, where the true
-    corner is, if it falls within `scale` of the sampled vertex and the points
-    of the two lines farther than `scale` from there stay within `tolerance`. An
-    end of an open sequence never moves."""
+    corner: it disappears if the corner of the two lines keeps it within
+    `tolerance`. Then between two consecutive lines the common vertex goes to
+    the least-squares intersection of the two lines, where the true corner is,
+    if it falls within `scale` of the sampled vertex and every point stays
+    within `tolerance`. An end of an open sequence never moves."""
     kept: List[_Part] = []
     n = len(parts)
     for k, part in enumerate(parts):
         before, after = parts[k - 1] if (closed or k > 0) else None, parts[(k + 1) % n] if (closed or k < n - 1) else None
         if (part.kind == "curve" and before is not None and after is not None and n > 2
                 and before.kind == "line" and after.kind == "line" and before is not after
-                and track_length(part.points) < scale and _is_rounding(part, before, after, tolerance, corner_turn_deg)):
+                and track_length(part.points) < scale and _is_rounding(part, before, after, tolerance, corner_turn_deg)
+                and _corner(before, after, part.points, tolerance, scale) is not None):
             continue
         kept.append(part)
     parts = kept
@@ -406,17 +423,10 @@ def _restore_corners(parts: List[_Part], closed: bool, tolerance: float, scale: 
         if a.kind != "line" or b.kind != "line" or a is b:
             continue
         joint_a, joint_b = a.points[-1], b.points[0]
-        corner = _crossing(_line_fit(a.points), _line_fit(b.points))
-        if corner is None or math.dist(corner, joint_a) > scale + math.dist(joint_a, joint_b):
-            if joint_a != joint_b:   # a gap is left where the rounding was: the midpoint closes it
-                mid = ((joint_a[0] + joint_b[0]) / 2, (joint_a[1] + joint_b[1]) / 2)
-                a.points, b.points = a.points[:-1] + [mid], [mid] + b.points[1:]
-            continue
-        far_a = [q for q in a.points[:-1] if math.dist(q, corner) > scale] + [corner]
-        far_b = [corner] + [q for q in b.points[1:] if math.dist(q, corner) > scale]
-        if within_chord(far_a, tolerance) and within_chord(far_b, tolerance):
+        corner = _corner(a, b, [], tolerance, scale)
+        if corner is not None:
             a.points, b.points = a.points[:-1] + [corner], [corner] + b.points[1:]
-        elif joint_a != joint_b:
+        elif joint_a != joint_b:   # a gap is left where the rounding was: the midpoint closes it
             mid = ((joint_a[0] + joint_b[0]) / 2, (joint_a[1] + joint_b[1]) / 2)
             a.points, b.points = a.points[:-1] + [mid], [mid] + b.points[1:]
     return parts
@@ -461,8 +471,8 @@ def simplify_points(
 ) -> List[Primitive]:
     """Primitives (lines, arcs, circles, ellipses, splines) for the sequence of
     points `points`, as a head-to-tail chain, every point within `tolerance` of
-    them — except those within `scale` of a corner that sampling had blunted and
-    that comes back sharp here.
+    them — except the one sample on each side of a corner that comes back
+    sharp here, where sampling had cut the vertex off.
 
     Args:
         points:           ordered points; `closed=True` a contour (the last
