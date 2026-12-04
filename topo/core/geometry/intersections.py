@@ -417,7 +417,8 @@ def overlaps(a, b) -> List[Overlap]:
     The stretches longer than float noise that the primitives `a` and `b`
     share. Exact between lines and between arcs and circles. A line and a
     conic, or two conics of different kinds, share no stretch (they meet in
-    at most four points). Raises `NotImplementedError` for the pairs that can
+    at most four points), however close they run: the kind of each curve is
+    taken as written. Raises `NotImplementedError` for the pairs that can
     share one but are not computed: two ellipses, parabolas or hyperbolas, a
     spline or another curve with anything.
     """

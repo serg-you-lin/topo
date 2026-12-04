@@ -702,7 +702,8 @@ it when the point is within float noise of that end; nan on a spline whose knots
 `overlaps`: the stretches longer than float noise that `a` and `b` share, each from `start` to `end` in the
 direction of `a`; `t_a`, `t_b` the parameters of `start` and `end` on each (`t_b` decreases when `b` runs the
 other way; on a full circle a stretch across its start has `t[0] > t[1]`, the whole circle `t[0] == t[1]`). Exact
-between lines and between arcs and circles. A line and a conic, or two conics of different kinds, share no stretch.
+between lines and between arcs and circles. A line and a conic, or two conics of different kinds, share no stretch
+(they meet in at most four points), however close they run: an arc of radius 1e9 along a line is still an arc.
 
 ```python
 a = topo.primitives.LineSeg(start=(0, 0), end=(10, 0))
