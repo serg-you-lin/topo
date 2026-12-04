@@ -37,9 +37,6 @@ from .intersections import line_intersection
 
 Point = Tuple[float, float]
 
-# a piece turns less than half the 90° a chord needs to face its own curve: two
-# neighbouring pieces together turn less than 90° and are skipped without a descent
-HALF_QUARTER = math.pi / 4
 _GAUSS = ((-0.906179845938664, 0.236926885056189), (-0.538469310105683, 0.478628670499366),
           (0.0, 0.568888888888889), (0.538469310105683, 0.478628670499366),
           (0.906179845938664, 0.236926885056189))
@@ -400,17 +397,16 @@ def _formula_piece(span: Span, derivatives: list, t0: float, t1: float):
 
 def _span_pieces(span: Span) -> List[tuple]:
     """(t0, t1, hull, cone relative to the start angle, (start angle, turn)) in
-    order, each bending one way only (a convex arc: a wave cannot hide two
-    troughs in it) and turning less than HALF_QUARTER, down to SAME_POINT (a
-    cusp turns at every scale), or until the doubles cannot halve the
-    parameter any more. A line, an arc, a conic and a clothoid cut at its
+    order, each bending one way only and turning less than π (a convex arc:
+    a wave cannot hide two troughs in it), down to SAME_POINT (a cusp turns at
+    every scale), or until the doubles cannot halve the parameter any more. A line, an arc, a conic and a clothoid cut at its
     inflection bend one way as they come."""
     seg, out = span.seg, []
 
     def small(hull, cone, one_way: bool = True) -> bool:
         if _diagonal(hull) <= SAME_POINT:
             return True
-        return one_way and cone is not None and cone[1] - cone[0] < HALF_QUARTER
+        return one_way and cone is not None
 
     if span.bezier is not None:
         stack = [(span.t0, span.t1, span.bezier)]
