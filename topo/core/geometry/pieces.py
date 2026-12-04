@@ -30,16 +30,13 @@ from typing import List, Optional, Sequence, Tuple
 from ...precision import SAME_POINT
 from ..primitives.clothoid import ClothoidSeg
 from ..primitives.conics import EllipseSeg, HyperbolaSeg, ParabolaSeg
-from ..primitives.formula import FormulaSeg, _diff, _enclose
+from ..primitives.formula import FormulaSeg, _compile, _diff, _enclose
 from ..primitives.line import LineSeg
 from ..primitives.spline import BSplineSeg, _halves
+from .integrals import arc_length
 from .intersections import line_intersection
 
 Point = Tuple[float, float]
-
-_GAUSS = ((-0.906179845938664, 0.236926885056189), (-0.538469310105683, 0.478628670499366),
-          (0.0, 0.568888888888889), (0.538469310105683, 0.478628670499366),
-          (0.906179845938664, 0.236926885056189))
 
 
 def _wrap(a: float) -> float:
@@ -116,28 +113,42 @@ class Span:
             return (cx, cy), d1, d2
         seg = self.seg
         p, d1 = seg.point_at(t), seg.derivative_at(t)
-        if isinstance(seg, LineSeg):
-            return p, d1, (0.0, 0.0)
-        step = (self.t1 - self.t0) * 1e-6
-        lo, hi = max(t - step, self.t0), min(t + step, self.t1)
-        a, b = seg.derivative_at(lo), seg.derivative_at(hi)
-        return p, d1, ((b[0] - a[0]) / (hi - lo), (b[1] - a[1]) / (hi - lo))
+        return p, d1, _second_derivative(seg, t, p, d1)
 
     def point(self, t: float) -> Point:
         return self.at(t)[0]
 
     def length(self, t0: float, t1: float) -> float:
-        """Length of the curve from `t0` to `t1` (Gauss-Legendre on the speed)."""
-        if isinstance(self.seg, LineSeg) and self.bezier is None:
-            return math.dist(self.point(t0), self.point(t1))
-        out, pieces = 0.0, 8
-        for k in range(pieces):
-            a = t0 + (t1 - t0) * k / pieces
-            b = t0 + (t1 - t0) * (k + 1) / pieces
-            for x, w in _GAUSS:
-                d = self.at((a + b) / 2 + x * (b - a) / 2)[1]
-                out += w * (b - a) / 2 * math.hypot(*d)
-        return out
+        """Length of the curve from `t0` to `t1`."""
+        return arc_length(self.seg, t0, t1)
+
+
+def _second_derivative(seg, t: float, p: Point, d1: Point) -> Point:
+    """d²P/dt² at `t` (`p`, `d1`: the point and the first derivative there),
+    exact for every primitive but a spline (whose spans use their Bézier):
+    a line 0; an ellipse or a circle −(P − center), a hyperbola P − center (the
+    walked sign squares away); a parabola constant; a clothoid, walked by arc
+    length, κ times the tangent turned +90°; a formula its symbolic derivative
+    taken twice."""
+    if isinstance(seg, LineSeg):
+        return 0.0, 0.0
+    if isinstance(seg, EllipseSeg):
+        return seg.center[0] - p[0], seg.center[1] - p[1]
+    if isinstance(seg, HyperbolaSeg):
+        return p[0] - seg.center[0], p[1] - seg.center[1]
+    if isinstance(seg, ParabolaSeg):
+        f, u, _ = seg._frame()
+        return u[0] / (2 * f), u[1] / (2 * f)
+    if isinstance(seg, ClothoidSeg):
+        k = seg.curvature_at(t)
+        return -k * d1[1], k * d1[0]
+    if isinstance(seg, FormulaSeg):
+        code = getattr(seg, "_second_code", None)
+        if code is None:
+            code = seg._second_code = tuple(_compile(_diff(_diff(tree))) for tree in seg._trees)
+        env = seg._env(seg.start_param + seg._sign() * t)
+        return seg._map((eval(code[0], env), eval(code[1], env)), translate=False)
+    raise TypeError(f"no second derivative for {type(seg).__name__}")
 
 
 def _spans(index: int, seg) -> List[Span]:
@@ -209,15 +220,18 @@ class Chain:
 
     def length(self, u0: float, u1: float, cap: float = math.inf) -> float:
         """Length of the curve from `u0` to `u1` (u0 <= u1, both in [0, 2n] on a
-        closed chain); stops once past `cap`."""
+        closed chain). Past `cap` it stops and returns a value past `cap`: the
+        chord of a stretch is no longer than its arc, so a chord past `cap`
+        needs no integral."""
         out, u = 0.0, u0
         while u < u1 and out <= cap:
             k = math.floor(u)
             end = min(u1, k + 1)
-            j = k % self.n
-            s = self.spans[j]
+            s = self.spans[k % self.n]
             h = s.t1 - s.t0
-            out += s.length(s.t0 + (u - k) * h, s.t0 + (end - k) * h)
+            a, b = s.t0 + (u - k) * h, s.t0 + (end - k) * h
+            chord = math.dist(s.point(a), s.point(b))
+            out += chord if out + chord > cap else s.length(a, b)
             u = end
         return out
 

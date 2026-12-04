@@ -249,14 +249,21 @@ def _curve_moments(seg) -> Moments:
 
 
 def curve_length(seg) -> float:
-    """∫|P'(t)| dt on the exact derivative: 16-point Gauss, every piece halved
-    until two levels agree to machine precision. The pieces: on a spline the
-    intervals between two knots (at a knot the derivative may have a kink, which
-    Gauss must not cross), on other curves four equal parts."""
+    """The length of the whole curve: `arc_length` over its `t_range`."""
+    return arc_length(seg, *seg.t_range)
+
+
+def arc_length(seg, t0: float, t1: float) -> float:
+    """∫|P'(t)| dt from `t0` to `t1` on the exact derivative (0 if t1 <= t0):
+    16-point Gauss, every piece halved until two levels agree to machine
+    precision. The pieces: on a spline the intervals between two knots (at a
+    knot the derivative may have a kink, which Gauss must not cross), on other
+    curves four equal parts."""
     def speed(t: float) -> Vec:
         return (math.hypot(*seg.derivative_at(t)),)
 
-    t0, t1 = seg.t_range
+    if t1 <= t0:
+        return 0.0
     if isinstance(seg, BSplineSeg):
         bounds = [t0] + sorted({k for k in seg.knots if t0 < k < t1}) + [t1]
     else:

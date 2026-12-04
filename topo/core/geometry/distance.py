@@ -227,14 +227,11 @@ def _minimum(A: _Side, p: Piece, u: float, B: _Side, q: Piece, v: float) -> Opti
     is found by neither pair alone)."""
     ca, cb = p.chain, q.chain
     box_u, box_v = (p.u0, p.u1), (q.u0, q.u1)
-    held: Optional[_Min] = None
     widened = False
-    for _ in range(5):
+    while True:
         u, v = _descend(A, ca, u, box_u, B, cb, v, box_v)
         P, P1, P2, Q, Q1, Q2, r, f = _evaluate(A, ca, u, B, cb, v, box_u, box_v)
         d = math.sqrt(2 * f)
-        if held is not None and d >= held.d - FLOAT_NOISE:
-            return held          # pushed off, the descent found nothing lower: it was a minimum
         if d <= FLOAT_NOISE:
             return _Min(d, ca, u, cb, v)
         # stopped inside both pieces: no step goes lower, a minimum; on the border of
@@ -263,12 +260,36 @@ def _minimum(A: _Side, p: Piece, u: float, B: _Side, q: Piece, v: float) -> Opti
         small = (h11 + h22) / 2 - math.hypot((h11 - h22) / 2, h12)
         if small >= 0:
             return _Min(d, ca, u, cb, v)
-        # maybe a saddle: leave it along the direction that goes down
-        held = _Min(d, ca, u, cb, v)
+        # maybe a saddle: along the direction of negative curvature, either way,
+        # from the border of the box halved until the value drops; nothing lower
+        # down to the doubles: the curvature was rounding, it is a minimum
         e = (h12, small - h11) if abs(h12) > abs(small - h22) else (small - h22, h12)
-        n = math.hypot(*e) or 1.0
-        u = min(max(u + 1e-3 * (box_u[1] - box_u[0]) * e[0] / n, box_u[0]), box_u[1])
-        v = min(max(v + 1e-3 * (box_v[1] - box_v[0]) * e[1] / n, box_v[0]), box_v[1])
+        lower = _downhill(A, ca, u, box_u, B, cb, v, box_v, e, f)
+        if lower is None:
+            return _Min(d, ca, u, cb, v)
+        u, v = lower
+
+
+def _downhill(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
+              B: _Side, cb: int, v: float, box_v: Tuple[float, float],
+              e: Point, f: float) -> Optional[Tuple[float, float]]:
+    """A point lower than `f` along `e` or −`e` from (u, v): the step starts at
+    the border of the box and is halved until the value drops; None if it never
+    does, down to the doubles."""
+    for way in (1.0, -1.0):
+        du, dv = way * e[0], way * e[1]
+        room = [(box[1] - x if dx > 0 else x - box[0]) / abs(dx)
+                for x, dx, box in ((u, du, box_u), (v, dv, box_v)) if dx]
+        if not room:
+            continue
+        du, dv = du * min(room), dv * min(room)
+        while True:
+            nu, nv = _bounded(u + du, box_u), _bounded(v + dv, box_v)
+            if (nu, nv) == (u, v):
+                break
+            if _evaluate(A, ca, nu, B, cb, nv, box_u, box_v)[-1] < f:
+                return nu, nv
+            du, dv = du / 2, dv / 2
     return None
 
 

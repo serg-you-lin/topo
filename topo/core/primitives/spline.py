@@ -179,6 +179,7 @@ class BSplineSeg(MathSeg):
         # spline is never modified in place — reversed/rotated make a new one.
         self._points: dict = {}
         self._pieces_cache: Optional[list] = None
+        self._derivative_cache: Optional[tuple] = None   # (homogeneous points, their derivative's)
 
     @property
     def algebra(self) -> Algebra:
@@ -290,10 +291,12 @@ class BSplineSeg(MathSeg):
             return (0.0, 0.0)
         t0, t1 = self.t_range
         t = min(max(t, t0), t1)
-        weights = self.weights or [1.0] * len(ctrl)
-        h = [(c[0] * w, c[1] * w, w) for c, w in zip(ctrl, weights)]
+        if self._derivative_cache is None:
+            weights = self.weights or [1.0] * len(ctrl)
+            h = [(c[0] * w, c[1] * w, w) for c, w in zip(ctrl, weights)]
+            self._derivative_cache = (h, _derivative_points(h, knots, p))
+        h, d = self._derivative_cache
         a = _deboor(t, p, knots, h)
-        d = _derivative_points(h, knots, p)
         da = _deboor(t, p - 1, knots[1:-1], d) if p > 1 else d[_bspline_find_span(t, 1, knots, len(ctrl) - 1) - 1]
         x, y = a[0] / a[2], a[1] / a[2]
         return ((da[0] - da[2] * x) / a[2], (da[1] - da[2] * y) / a[2])
