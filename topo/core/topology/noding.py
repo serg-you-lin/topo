@@ -43,13 +43,14 @@ from shapely.geometry import LineString, Point
 
 from .edge import Edge
 from ..geometry.intersections import intersections
+from ..geometry.strips import refine_gap
 from ..primitives.trim import sub_segment
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import DEFAULT_TOLERANCE, segment_endpoints, segment_is_closed
 from ..primitives.conics import angle_from_start, point_on_circle
 from ..primitives.conics import CircleSeg, is_full_circle
 
-from ..geometry.measure import FLOAT_NOISE, SAME_POINT, reach, within_diameter
+from ..geometry.measure import FLOAT_NOISE, SAME_POINT, reach, segment_length, within_diameter
 from .edge import node_point
 from .graph import cluster_points, connected_groups
 
@@ -306,6 +307,33 @@ def near_pairs(geoms: list, tolerance: float) -> List[Tuple[int, int]]:
     keep = a < b
     return sorted(zip(a[keep].tolist(), b[keep].tolist()))
 
+
+
+def chain_crossings(segments: list, closed: bool) -> List[tuple]:
+    """Where consecutive primitives meet themselves away from a joint: the
+    ends of two pieces with less than `SAME_POINT` of curve between them
+    (going round, if `closed`) are one point of the curve. The crossing of
+    `intersections` counts if `refine_gap` brings it onto both curves within
+    `FLOAT_NOISE`; only near pairs are compared."""
+    n, found = len(segments), []
+    before = [0.0]
+    for seg in segments:
+        before.append(before[-1] + segment_length(seg))
+    lines = [LineString(s.discretize(tolerance=DEFAULT_TOLERANCE)) for s in segments]
+    for i, j in near_pairs(lines, SAME_POINT):
+        joints = []
+        if before[j] - before[i + 1] <= SAME_POINT:
+            joints += [segments[i].endpoints()[1], segments[j].endpoints()[0]]
+        if closed and before[n] - before[j + 1] + before[i] <= SAME_POINT:
+            joints += [segments[j].endpoints()[1], segments[i].endpoints()[0]]
+        for p in intersections(segments[i], segments[j]):
+            meet = refine_gap([segments[i]], [segments[j]], p, p)
+            if meet.distance > FLOAT_NOISE:
+                continue
+            p = ((meet.on_a[0] + meet.on_b[0]) / 2, (meet.on_a[1] + meet.on_b[1]) / 2)
+            if all(math.dist(p, q) > SAME_POINT for q in joints + found):
+                found.append(p)
+    return found
 
 class _Contacts:
     """The contact stops on every edge and the nodes they form (union-find). A stop is

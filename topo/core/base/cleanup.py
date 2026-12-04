@@ -23,11 +23,11 @@ from ..topology.edge import node_point
 from ...precision import NEAR_FULL_ARC_MISSING_DEG, NEAR_GAP_FACTOR
 from ..geometry.points import circle_through
 from ..geometry.regions import end_tangent, nearest_point, translation_meeting
-from ..primitives.spline import BSplineSeg
+from ..primitives.spline import BSplineSeg, monotone_pieces
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import DEFAULT_TOLERANCE, segment_endpoints, segment_is_closed
 from ..primitives.conics import CircleSeg, is_arc
-from ..topology.noding import edge_geometry
+from ..topology.noding import chain_crossings, edge_geometry
 from ..topology.edge import Edge
 from ..topology.graph import build_node_graph, connected_groups
 from ...model.role import ContourRole, is_structural_role
@@ -431,22 +431,17 @@ def dangling_splines(edges: List[Edge]) -> List[Edge]:
 
 
 def self_crossings(edges: List[Edge]) -> List[Tuple[float, float]]:
-    """The points where a spline crosses itself (the other primitives cannot)."""
+    """The points where a spline meets itself (the other primitives cannot),
+    the joint of a closed one excepted."""
     from shapely.geometry import LineString
-    from shapely.ops import unary_union
     found = []
     for e in edges:
-        if not isinstance(e.segment, BSplineSeg):
+        seg = e.segment
+        # a simple discretization rules the crossing out; one that is not
+        # simple is decided on the curve
+        if not isinstance(seg, BSplineSeg) or LineString(seg.discretize()).is_simple:
             continue
-        line = LineString(e.segment.discretize())
-        if line.is_simple:
-            continue
-        # the curve knotted on itself: 4 pieces arrive at a crossing
-        ends = {}
-        for piece in unary_union(line).geoms:
-            for p in (piece.coords[0], piece.coords[-1]):
-                ends[p] = ends.get(p, 0) + 1
-        found += [p for p, n in ends.items() if n >= 4]
+        found += chain_crossings(monotone_pieces(seg, SAME_POINT), closed=seg.closed)
     return found
 
 

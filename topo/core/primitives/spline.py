@@ -98,6 +98,40 @@ def _flat_polygon(piece: list, tolerance: float, out: List[Point]) -> None:
             stack.append(left)
 
 
+def _advances(pts: List[Point]) -> bool:
+    """Some direction d has d·(P[k+1] − P[k]) > 0 for every leg that is not
+    zero: d·C(t) − c is then a Bernstein form with one sign change at most
+    (positive weights), one root at most by Descartes, so the piece never
+    returns to a point it has passed."""
+    angles = sorted(math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(pts, pts[1:]) if a != b)
+    if not angles:
+        return False
+    gaps = [b - a for a, b in zip(angles, angles[1:])] + [angles[0] + 2 * math.pi - angles[-1]]
+    return max(gaps) > math.pi
+
+
+def monotone_pieces(seg: "BSplineSeg", size: float) -> List["BSplineSeg"]:
+    """The spline as consecutive Bézier pieces, in order, each advancing along
+    one direction so it cannot meet itself; a piece that does not is halved
+    until its control points lie within `size` of its start (a cusp)."""
+    out: List[BSplineSeg] = []
+    for _, _, piece in seg._pieces():
+        stack = [piece]
+        while stack:
+            c = stack.pop()
+            pts = [(x / w, y / w) for x, y, w in c]
+            span = max(math.dist(pts[0], q) for q in pts)
+            if not _advances(pts) and span > size:
+                left, right = _halves(c)
+                stack += [right, left]
+                continue
+            ws = [w for _, _, w in c]
+            p = len(c) - 1
+            out.append(BSplineSeg(p, pts, [0.0] * (p + 1) + [1.0] * (p + 1),
+                                  None if all(w == ws[0] for w in ws) else ws))
+    return out
+
+
 def _derivative_points(points: List[tuple], knots: List[float], p: int) -> List[tuple]:
     """Control points of the derivative (degree p − 1, knots without the first and last)."""
     out = []

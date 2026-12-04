@@ -26,10 +26,7 @@ from ..core.geometry.measure import FLOAT_NOISE
 from ..core.geometry.rings import ring_jumps
 from shapely.geometry import LineString
 
-from ..core.geometry.intersections import intersections
-from ..precision import SAME_POINT
-from ..core.primitives.mathseg import DEFAULT_TOLERANCE
-from ..core.topology.noding import near_pairs
+from ..core.topology.noding import chain_crossings
 
 
 # INPUT — before heal()
@@ -116,7 +113,7 @@ def validate_result(result: Result) -> None:
         # can cross where the curves do not)
         ring = cluster.outer.points()
         if len(ring) > 2 and not LineString(ring + ring[:1]).is_simple:
-            crossings = _ring_crossings(cluster.outer.segments)
+            crossings = chain_crossings(cluster.outer.segments, closed=True)
             if crossings:
                 result.warnings.append(Diagnostic(
                     "self-intersecting", f"{label}: the outer contour crosses itself",
@@ -128,20 +125,3 @@ def validate_result(result: Result) -> None:
                 "inner-outside", f"{label}: {plural(len(outside), 'inner is', 'inners are')} not wholly "
                                  f"inside the outer",
                 points=[inner.segments[0].endpoints()[0] for inner in outside]))
-
-
-def _ring_crossings(segments: list) -> list:
-    """Where a ring meets itself away from the joint of two consecutive sides,
-    on the primitives; only near pairs are compared."""
-    n, found = len(segments), []
-    lines = [LineString(s.discretize(tolerance=DEFAULT_TOLERANCE)) for s in segments]
-    for i, j in near_pairs(lines, SAME_POINT):
-        joints = []
-        if j == i + 1:
-            joints.append(segments[i].endpoints()[1])
-        if i == 0 and j == n - 1:
-            joints.append(segments[0].endpoints()[0])
-        for p in intersections(segments[i], segments[j]):
-            if all(math.dist(p, q) > SAME_POINT for q in joints + found):
-                found.append(p)
-    return found
