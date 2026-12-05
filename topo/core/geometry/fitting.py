@@ -38,6 +38,7 @@ from .points import (
 from .spline_fit import approximate_bspline
 from .curve_tests import within_chord, within_circle_through, within_conic_through, within_smooth_curve
 from .corners import turn_corners
+from ...precision import POINTS_NOISE
 
 Primitive = MathSeg
 
@@ -508,10 +509,10 @@ def _to_primitives(parts: List[_Part], tolerance: float, arcs: bool, degree: int
 
 def simplify_points(
     points: Sequence[Point],
-    tolerance: float,
+    *,
+    tolerance: float = POINTS_NOISE,
     scale: float,
     closed: bool = True,
-    *,
     corner_turn_deg: Optional[float],
     arcs: bool = True,
     spline_degree: int = DEFAULT_SPLINE_DEGREE,
@@ -525,7 +526,8 @@ def simplify_points(
         points:           ordered points; `closed=True` a contour (the last
                           returns to the first), `closed=False` an open stretch
                           whose ends stay exactly where they are
-        tolerance:        maximum deviation from the points (units of the points)
+        tolerance:        maximum deviation from the points (units of the points);
+                          default `POINTS_NOISE`, how far points written by a CAD stray
         scale:            the length over which the turn of a corner is measured:
                           a shorter straight stretch stays part of a curve, a
                           curve shorter than two sides is a blunted corner
@@ -533,8 +535,7 @@ def simplify_points(
                           chosen by the caller: lower, more corners. None:
                           a corner where no line or arc is within `tolerance`
                           over `scale`; only for dense points, like the refit of
-                          `heal()`. Temporary: goes away when smoother has its
-                          own fitter
+                          `heal()`
         arcs:             False: no arcs, circles or conics, only lines and splines
         spline_degree:    degree of the splines"""
     pts = [(float(p[0]), float(p[1])) for p in drop_duplicate_points(list(points), DEFAULT_DUPLICATE_TOLERANCE)]

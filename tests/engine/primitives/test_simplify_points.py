@@ -238,5 +238,22 @@ class TestNoLeapForward(unittest.TestCase):
                 self._assert_near_the_points(prims, points, 0.05)
 
 
+class TestPublicName(unittest.TestCase):
+
+    def test_topo_geometry_has_it_with_the_points_noise_default(self):
+        import topo
+        from topo.precision import POINTS_NOISE
+        pts = _rounded_square()
+        self.assertEqual(topo.geometry.simplify_points(pts, scale=2.0, corner_turn_deg=35),
+                         simplify_points(pts, tolerance=POINTS_NOISE, scale=2.0, corner_turn_deg=35))
+
+    def test_the_experimental_name_warns_and_gives_the_same(self):
+        import topo
+        pts = _rounded_square()
+        with self.assertWarns(FutureWarning):
+            old = topo.experimental.simplify_points(pts, 0.1, 2.0, True, corner_turn_deg=35)
+        self.assertEqual(old, topo.geometry.simplify_points(pts, tolerance=0.1, scale=2.0, corner_turn_deg=35))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

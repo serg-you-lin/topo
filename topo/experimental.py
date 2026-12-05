@@ -14,7 +14,8 @@ stays as an alias with a warning for two minors.
   becomes a `Result`;
 - `merge_near_copies` / `near_copies`: lines nearly on top of one another,
   merged with the caller's threshold, where they want;
-- `simplify_points`, `rotate_*`, `to_view_model` / `to_svg` / `save_svg`;
+- `rotate_*`, `to_view_model` / `to_svg` / `save_svg`;
+- `simplify_points`: an alias of `topo.geometry.simplify_points`, deprecated;
 - the strips between facing boundaries: `facing_boundaries`, `link`,
   `unconnected_regions`, `open_boundaries` (the distance between two boundaries
   is public, `topo.geometry.gap`);
@@ -26,6 +27,10 @@ stays as an alias with a warning for two minors.
 Written in full, `topo.experimental.<name>`: whoever reads the script sees that
 that name has no promise.
 """
+import warnings
+from typing import Sequence
+
+from .core.primitives.mathseg import Point
 # groups by contact, planar network, outer face, tessellations
 from .core.topology.touching import touching_groups, TouchingGroup
 from .core.topology.noding import split_at_crossings, NodedEdges
@@ -40,7 +45,7 @@ from .core.base.cleanup import (split_labeled, close_free_gaps, dangling_splines
 from .core.readings.heal_steps import (find_non_contour_edges, find_joining_edges, free_ends, structural_loops, build_hierarchy)
 from .core.base.curves import loops_to_curves, loose_curves
 from .core.readings.outline import read_outlines, read_outline, OutlineReading
-from .core.geometry.fitting import simplify_points
+from .core.geometry.fitting import simplify_points as _simplify_points
 from .tools.rotate import rotate_result, rotate_cluster, rotate_document, rotate_to_longest
 from .io.view_model import to_view_model
 from .io.svg import to_svg, save_svg
@@ -73,3 +78,13 @@ __all__ = [
     "parity_faces",
     "parallel_families", "ParallelFamily", "ParallelRow",
 ]
+
+
+def simplify_points(points: Sequence[Point], tolerance: float, scale: float, closed: bool = True,
+                    **options) -> list:
+    """Deprecated: `topo.geometry.simplify_points`, with `tolerance`, `scale` and
+    `closed` as keywords."""
+    warnings.warn("topo.experimental.simplify_points is deprecated in 1.1 and removed in 1.3: use "
+                  "topo.geometry.simplify_points(points, tolerance=..., scale=..., closed=..., ...)",
+                  FutureWarning, stacklevel=2)
+    return _simplify_points(points, tolerance=tolerance, scale=scale, closed=closed, **options)

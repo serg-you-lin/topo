@@ -95,6 +95,7 @@ DATA = {
     'topo.geometry.nearest_point': ('segments', 'point'),
     'topo.geometry.gap': ('a', 'b'),
     'topo.geometry.gaps': ('a', 'b'),
+    'topo.geometry.simplify_points': ('points',),
     'topo.geometry.Gap': ('distance', 'on_a', 'on_b', 'index_a', 't_a', 'index_b', 't_b'),
     'topo.geometry.cut_by': ('segment', 'region'),
     'topo.geometry.contour_minus': ('contour', 'region'),

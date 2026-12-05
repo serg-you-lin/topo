@@ -158,7 +158,7 @@ topo_dxf.to_dxf(result)
 
 ```python
 # "spline" entity — the fields are those of BSplineSeg, taken 1:1
-segments = topo.experimental.simplify_points(points, tolerance=0.01, scale=25.0, arcs=False, corner_turn_deg=35)
+segments = topo.geometry.simplify_points(points, tolerance=0.01, scale=25.0, arcs=False, corner_turn_deg=35)
 doc = topo.load_geometry([
     {
         "type": "spline",
@@ -803,6 +803,32 @@ for g in topo.geometry.gaps(contour, within=1.0):
 
 ---
 
+### `simplify_points`
+
+```python
+topo.geometry.simplify_points(points, *, tolerance=POINTS_NOISE, scale, closed=True, corner_turn_deg,
+                              arcs=True, spline_degree=3) -> list[MathSeg]
+```
+
+A sequence of points (traced from a raster, a curve written as points) back to primitives: a head-to-tail chain
+(open: its ends exactly the first and last point; closed: it closes), every point within `tolerance` of it except
+the one sample on each side of a corner the sampling had cut off. A line where straight, an arc through its ends
+where the radius is constant, else an ellipse or a hyperbola through its ends, a spline within `tolerance` elsewhere;
+a piece runs the short way between two consecutive points. A corner where the curve turns at least
+`corner_turn_deg` over `scale` (the caller's choice: sparse points cannot tell), or with `None` where no smooth
+curve passes within `tolerance` over `scale` (dense points only, as `heal()`'s refit); it comes back sharp at the
+crossing of its two sides. `arcs=False`: only lines and splines. Consecutive pieces are not yet made to meet
+tangent where the points have no corner.
+
+```python
+prims = topo.geometry.simplify_points(traced, tolerance=0.1, scale=2.0, corner_turn_deg=35)
+```
+
+**Mutates** nothing. `topo.experimental.simplify_points(points, tolerance, scale, closed, ...)` is the old form,
+deprecated in 1.1 (`FutureWarning`), removed in 1.3.
+
+---
+
 ### `cut_by`
 
 ```python
@@ -1305,7 +1331,7 @@ guarantees. The adapters are separate packages (§8, §9):
   segment with role and style), `EdgeStyle`, the texts, the overlay
   and the roles: `ContourRole`, `role_str`, `normalize_role`,
   `is_structural_role`. The four most used are also in `topo.<Name>`.
-- **`topo.experimental`** — what is used with no promise of stability: the steps of `heal()` and the building blocks of `outlines()` (§3), the viewer (§4), `rotate_*`, `simplify_points`.
+- **`topo.experimental`** — what is used with no promise of stability: the steps of `heal()` and the building blocks of `outlines()` (§3), the viewer (§4), `rotate_*`.
 
 ```python
 import topo

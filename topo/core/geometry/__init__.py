@@ -19,6 +19,7 @@ Public (below):
     measure.py        length of a segment and how much of it lies in a box,
                       the vertices of an open trace
     lines.py          also: strokes grouped by line
+    fitting.py        points back to primitives: lines, arcs, conics, splines within a tolerance (`simplify_points`)
 
 Building blocks (imported from the submodule, internal):
     measure.py        a segment's reach in a direction, the longest segment, a threshold with its float margin (reach)
@@ -55,6 +56,7 @@ from .measure import (
 from .regions import point_on_contour, ContourPoint, nearest_point, cut_by, contour_minus, contour_union
 from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
+from .fitting import simplify_points
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
     axis_lines, AxisLine,
@@ -72,6 +74,7 @@ __all__ = [
     "point_on_contour", "ContourPoint", "nearest_point", "cut_by", "contour_minus", "contour_union", "intersections",
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap",
+    "simplify_points",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",
 ]
