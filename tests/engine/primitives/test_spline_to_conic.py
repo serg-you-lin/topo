@@ -81,6 +81,25 @@ class TestConicOfSpline(unittest.TestCase):
         bumped = [(x, y + (3e-3 if i == k else 0.0)) for i, (x, y) in enumerate(spline.control_points)]
         self.assertIsNone(conic_of_spline(BSplineSeg(3, bumped, spline.knots), SAME_POINT))
 
+    def test_going_back_on_the_circle_stays(self):
+        # every point on one circle, but the curve runs to 2.0 rad and comes back to 1.5: 2.5 mm walked twice
+        pts = [(5 * math.cos(a), 5 * math.sin(a)) for a in
+               [2.0 * k / 200 for k in range(201)] + [2.0 - 0.5 * k / 50 for k in range(1, 51)]]
+        control, knots = approximate_bspline(pts, 3, 1e-5)
+        self.assertIsNone(conic_of_spline(BSplineSeg(degree=3, control_points=control, knots=knots), SAME_POINT))
+
+    def test_closed_walk_with_a_point_just_behind_the_start(self):
+        # the second point a hair behind the first, within tolerance: the walk is still once round
+        from topo.core.geometry.fitting import _one_pass, _walked
+        angles = [0.0, -1e-4] + [2 * math.pi * k / 100 for k in range(1, 100)] + [0.0]
+        pts = [(5 * math.cos(a), 5 * math.sin(a)) for a in angles]
+        walked = _walked(angles, True, True)
+        foot = lambda w: (5 * math.cos(w), 5 * math.sin(w))
+        self.assertTrue(_one_pass(pts, walked, foot, walked[-1], SAME_POINT))
+        far = [0.0, -0.1] + angles[2:]
+        self.assertFalse(_one_pass([(5 * math.cos(a), 5 * math.sin(a)) for a in far], _walked(far, True, True),
+                                   foot, 2 * math.pi, SAME_POINT))
+
     def test_never_the_hyperbola(self):
         from topo.core.primitives.conics import HyperbolaSeg
         hyp = HyperbolaSeg(center=(0.0, 0.0), major_axis=(2.0, 0.0), ratio=0.8, start_param=-1.0, end_param=1.2)

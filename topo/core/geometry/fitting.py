@@ -132,8 +132,7 @@ def _arc_through_ends(points: List[Point], tolerance: float) -> Optional[CircleS
     # from a to b through m: counter-clockwise if m is to the right of the chord a->b
     ccw = offset_from_line(m, a, b) < 0
     sign, start = (1.0 if ccw else -1.0), math.atan2(a[1] - center[1], a[0] - center[0])
-    walked = [(sign * (math.atan2(p[1] - center[1], p[0] - center[0]) - start)) % (2 * math.pi) for p in points]
-    walked[0] = 0.0
+    walked = _walked([math.atan2(p[1] - center[1], p[0] - center[0]) for p in points], ccw, False)
 
     def foot(w: float) -> Point:
         return center[0] + radius * math.cos(start + sign * w), center[1] + radius * math.sin(start + sign * w)
@@ -173,8 +172,7 @@ def _conic_through_ends(points: List[Point], tolerance: float):
         ccw = (tm - ta) % (2 * math.pi) < (tb - ta) % (2 * math.pi)
         seg = EllipseSeg(center=center, major_axis=major_axis, ratio=ratio, start_param=ta, end_param=tb, ccw=ccw)
         sign = 1.0 if ccw else -1.0
-        walked = [(sign * (t - ta)) % (2 * math.pi) for t in params]
-        walked[0] = 0.0
+        walked = _walked(params, ccw, False)
         at = seg._point_at
     if not _one_pass(points, walked, lambda w: at(ta + sign * w), walked[-1], tolerance):
         return None
@@ -188,16 +186,19 @@ def _one_pass(points: List[Point], walked: List[float], foot, total: float, tole
     piece there. A foot outside the piece is a point beyond an end: fine within
     `tolerance` of that end. A step back is noise only if the two feet are
     within `tolerance`; longer, the piece would pass again where it has been, or
-    go round the other way. Like `_walked`, but for points known within
-    `tolerance` instead of exact."""
+    go round the other way. Where the ends meet (a closed piece) a point there
+    is at the end the walk is nearer to. The one check for every fitted piece,
+    sampled points and an exact curve's polygon alike."""
     start, end = foot(0.0), foot(total)
     reached = 0.0
     for p, w in zip(points, walked):
+        near_start, near_end = math.dist(p, start), math.dist(p, end)
         if not 0.0 <= w <= total:
-            near_start, near_end = math.dist(p, start), math.dist(p, end)
             if min(near_start, near_end) > tolerance:
                 return False
             w = 0.0 if near_start <= near_end else total
+        elif near_start <= tolerance and near_end <= tolerance:
+            w = 0.0 if reached <= total / 2 else total
         if w < reached and math.dist(foot(w), foot(reached)) > tolerance:
             return False
         reached = max(reached, w)
@@ -243,23 +244,22 @@ def _ellipse_curvature_radius(a: float, b: float, t0: float, t1: float) -> float
     return (a * a * s2 + b * b * (1 - s2)) ** 1.5 / (a * b)
 
 
-def _walked(params: Sequence[float], ccw: bool, closed: bool) -> Optional[List[float]]:
-    """The parameter (angle) walked from the first point, the `ccw` way; None if it
-    goes back: then the curve does not walk the conic once."""
+def _walked(params: Sequence[float], ccw: bool, closed: bool) -> List[float]:
+    """The parameter (angle) walked from the first point, the `ccw` way, as
+    `_one_pass` reads it; a closed curve ends at a full turn."""
     sign = 1.0 if ccw else -1.0
     walked = [(sign * (p - params[0])) % (2 * math.pi) for p in params]
     walked[0] = 0.0
     if closed:
         walked[-1] = 2 * math.pi
-    if any(b < a - FLOAT_NOISE for a, b in zip(walked, walked[1:])):
-        return None
     return walked
 
 
 def conic_of_spline(spline: BSplineSeg, tolerance: float) -> Optional[EllipseSeg]:
     """The arc (or circle) or ellipse arc (or ellipse) that the spline is: through
     its exact ends, every point of the true curve within `tolerance` of it,
-    proved on the chords of its polygon, walked once in the spline's direction.
+    proved on the chords of its polygon, walked once in the spline's direction
+    (`_one_pass`).
     The circle first, simpler; never the hyperbola. None if neither. The polygon
     is refined tenfold at a time, down to FLOAT_NOISE, only while the answer can
     still change: vertices within `tolerance` and chords not yet proved, or too
@@ -288,16 +288,21 @@ def _conic_on(spline: BSplineSeg, polygon: float, tolerance: float) -> Tuple[Opt
     else:
         ccw = offset_from_line(pts[len(pts) // 2], start, end) < 0
         circle = circle_through(start, pts[len(pts) // 2], end)
+    sign = 1.0 if ccw else -1.0
     if circle is not None:
         center, radius = circle
         if all(abs(math.dist(center, p) - radius) <= tolerance for p in pts):
             angles = [math.atan2(p[1] - center[1], p[0] - center[0]) for p in pts]
-            if _walked(angles, ccw, closed) is not None:
+            walked, a0 = _walked(angles, ccw, closed), angles[0]
+
+            def foot(w: float) -> Point:
+                return center[0] + radius * math.cos(a0 + sign * w), center[1] + radius * math.sin(a0 + sign * w)
+
+            if _one_pass(pts, walked, foot, walked[-1], tolerance):
                 feet = [(center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in angles]
                 if not _chords_within(pts, feet, lambda i: radius, polygon, tolerance):
                     # the vertices are on the circle, the chords not yet: finer, not the ellipse
                     return None, True
-                a0 = angles[0]
                 a1 = a0 + (2 * math.pi if ccw else -2 * math.pi) if closed else angles[-1]
                 return CircleSeg(center=center, radius=radius, start_angle=a0, end_angle=a1, ccw=ccw), False
     # a conic is fixed by 5 points: with fewer than 6 the test says nothing
@@ -307,11 +312,12 @@ def _conic_on(spline: BSplineSeg, polygon: float, tolerance: float) -> Tuple[Opt
     if fit is None or fit[0] != "ellipse":
         return None, False
     _, center, major_axis, ratio, params = fit
-    if _walked(params, ccw, closed) is None:
-        return None, False
     p0 = params[0]
     p1 = p0 + (2 * math.pi if ccw else -2 * math.pi) if closed else params[-1]
     ellipse = EllipseSeg(center=center, major_axis=major_axis, ratio=ratio, start_param=p0, end_param=p1, ccw=ccw)
+    walked = _walked(params, ccw, closed)
+    if not _one_pass(pts, walked, lambda w: ellipse._point_at(p0 + sign * w), walked[-1], tolerance):
+        return None, False
     a = math.hypot(*major_axis)
     feet = [ellipse._point_at(t) for t in params]
     if not _chords_within(pts, feet, lambda i: _ellipse_curvature_radius(a, a * ratio, params[i], params[i + 1]),
