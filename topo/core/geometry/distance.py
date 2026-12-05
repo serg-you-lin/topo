@@ -141,13 +141,42 @@ def _onto_border(A: _Side, ca: int, u: float, box_u: Tuple[float, float], du: fl
     return u, v
 
 
+def _model_step(u: float, box_u: Tuple[float, float], v: float, box_v: Tuple[float, float],
+                g1: float, g2: float, h11: float, h22: float, h12: float) -> Tuple[float, float, float]:
+    """(du, dv, decrease) to the lowest point of the model g·d + ½ dᵀHd with
+    (u + du, v + dv) in the boxes: the stationary point if H is positive and
+    it lies inside, else the best of the four sides (one coordinate on a
+    border, the other its 1D best)."""
+    lo1, hi1, lo2, hi2 = box_u[0] - u, box_u[1] - u, box_v[0] - v, box_v[1] - v
+
+    def model(d1: float, d2: float) -> float:
+        return g1 * d1 + g2 * d2 + 0.5 * (h11 * d1 * d1 + 2 * h12 * d1 * d2 + h22 * d2 * d2)
+
+    def best_1d(g: float, h: float, lo: float, hi: float) -> List[float]:
+        return [min(max(-g / h, lo), hi)] if h > 0 else [lo, hi]
+
+    cands = [(0.0, 0.0)]
+    det = h11 * h22 - h12 * h12
+    if h11 > 0 and det > 0:
+        d1, d2 = (-g1 * h22 + g2 * h12) / det, (-g2 * h11 + g1 * h12) / det
+        if lo1 <= d1 <= hi1 and lo2 <= d2 <= hi2:
+            cands.append((d1, d2))
+    for d1 in (lo1, hi1):
+        cands += [(d1, d2) for d2 in best_1d(g2 + h12 * d1, h22, lo2, hi2)]
+    for d2 in (lo2, hi2):
+        cands += [(d1, d2) for d1 in best_1d(g1 + h12 * d2, h11, lo1, hi1)]
+    d1, d2 = min(cands, key=lambda d: model(*d))
+    return d1, d2, -model(d1, d2)
+
+
 def _descend(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
              B: _Side, cb: int, v: float, box_v: Tuple[float, float]) -> Tuple[float, float]:
-    """Newton on ½|A(u) − B(v)|², u in `box_u`, v in `box_v`, a step halved
-    until it lowers the value. Where Newton has no minimum (the Hessian is not
-    positive) the step goes downhill to the border of the box. Stops when no
-    step lowers it, down to the doubles: the step no longer moves the point,
-    or Newton promises less than the last bit of the value."""
+    """Newton on ½|A(u) − B(v)|², u in `box_u`, v in `box_v`: the step goes to
+    the lowest point of the quadratic model in a box around the point (on its
+    border where the model has no minimum inside), the box halved until the
+    value drops. Stops when no step lowers it, down to the doubles: the step
+    no longer moves the point, or the model promises less than the last bit
+    of the value."""
     P, P1, P2, Q, Q1, Q2, r, f = _evaluate(A, ca, u, B, cb, v, box_u, box_v)
     while True:
         g1 = r[0] * P1[0] + r[1] * P1[1]
@@ -155,34 +184,23 @@ def _descend(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
         h11 = P1[0] ** 2 + P1[1] ** 2 + r[0] * P2[0] + r[1] * P2[1]
         h22 = Q1[0] ** 2 + Q1[1] ** 2 - r[0] * Q2[0] - r[1] * Q2[1]
         h12 = -(P1[0] * Q1[0] + P1[1] * Q1[1])
-        # a coordinate on its border, pushed outwards, stays there: Newton on the other
-        if (u == box_u[0] and g1 > 0) or (u == box_u[1] and g1 < 0):
-            g1, h11, h12 = 0.0, 1.0, 0.0
-        if (v == box_v[0] and g2 > 0) or (v == box_v[1] and g2 < 0):
-            g2, h22, h12 = 0.0, 1.0, 0.0
-        det = h11 * h22 - h12 * h12
-        if h11 > 0 and det > 0:
-            du, dv = (-g1 * h22 + g2 * h12) / det, (-g2 * h11 + g1 * h12) / det
-            if -(g1 * du + g2 * dv) / 2 <= math.ulp(f):
-                return _onto_border(A, ca, u, box_u, du, B, cb, v, box_v, dv, f)
-        else:
-            du, dv = -g1, -g2
-            room = [(box[1] - x if dx > 0 else x - box[0]) / abs(dx)
-                    for x, dx, box in ((u, du, box_u), (v, dv, box_v)) if dx]
-            if not room:
-                break
-            du, dv = du * max(room), dv * max(room)
+        reach_u, reach_v = box_u[1] - box_u[0], box_v[1] - box_v[0]
         while True:
-            nu, nv = _bounded(u + du, box_u), _bounded(v + dv, box_v)
+            # the model trusted in a box around (u, v) halved until its lowest point is lower
+            near_u = (max(box_u[0], u - reach_u), min(box_u[1], u + reach_u))
+            near_v = (max(box_v[0], v - reach_v), min(box_v[1], v + reach_v))
+            du, dv, gain = _model_step(u, near_u, v, near_v, g1, g2, h11, h22, h12)
+            if gain <= math.ulp(f):
+                return _onto_border(A, ca, u, box_u, du if du else -g1, B, cb, v, box_v, dv if dv else -g2, f)
+            nu, nv = _bounded(u + du, near_u), _bounded(v + dv, near_v)
             if (nu, nv) == (u, v):
                 return _onto_border(A, ca, u, box_u, -g1, B, cb, v, box_v, -g2, f)
             cand = _evaluate(A, ca, nu, B, cb, nv, box_u, box_v)
             if cand[-1] < f:
                 break
-            du, dv = du / 2, dv / 2
+            reach_u, reach_v = reach_u / 2, reach_v / 2
         u, v = nu, nv
         P, P1, P2, Q, Q1, Q2, r, f = cand
-    return u, v
 
 
 def _holds(r: Point, f: float, ch: Chain, u: float, sign: float) -> bool:
@@ -378,6 +396,9 @@ def _stretch(A: _Side, B: _Side, m: _Min) -> Tuple[float, float, float, float]:
 
     def holds(u: float, near: float) -> Tuple[bool, float]:
         nv, nd = _foot(B, m.cb, near, ch.at(A.wrap(m.ca, u))[0])
+        # within one chain the foot may slide onto the point itself: distance 0, no stretch
+        if B is A and m.cb == m.ca and _same_point(ch, A.wrap(m.ca, u), nv):
+            return False, nv
         return abs(nd - m.d) <= FLOAT_NOISE, nv
 
     for direction in (1.0, -1.0):

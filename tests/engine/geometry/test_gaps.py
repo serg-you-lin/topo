@@ -134,6 +134,15 @@ class TestWithinOne(unittest.TestCase):
         self.assertLessEqual(found[0].distance, FLOAT_NOISE)
         self.assertLessEqual(math.dist(found[0].on_a, (5, 5)), FLOAT_NOISE)
 
+    def test_a_loop_of_one_curve_crosses_once_and_is_no_stretch(self):
+        # symmetric about x = 50: it crosses itself at (50, 300/7); the curve
+        # near the crossing is at 0 from itself, which is no stretch
+        loop = BSplineSeg(3, [(0, 0), (150, 100), (-50, 100), (100, 0)], [0.0] * 4 + [1.0] * 4)
+        found = G.gaps([loop], within=1)
+        self.assertEqual(len(found), 1)
+        self.assertLessEqual(math.dist(found[0].on_a, (50, 300 / 7)), 1e-9)
+        self.assertLessEqual(math.dist(found[0].on_b, (50, 300 / 7)), 1e-9)
+
     def test_the_neck_of_a_spline_and_not_its_tip(self):
         for width in (0.1, 0.5, 1.0):
             found = G.gaps(_hourglass(width), within=2)
