@@ -193,5 +193,50 @@ class TestOnePass(unittest.TestCase):
                 curve = [q for s_ in prims for q in s_.discretize(tolerance=1e-5)]
                 self.assertLessEqual(max(grey.distance(SPoint(q)) for q in curve), tol + 1e-9)
 
+
+def _corner(turn_deg, side, step=0.05):
+    """Two straight sides of length `side` meeting at the origin, sampled every `step`."""
+    th = math.radians(turn_deg)
+    a = [(-side + i * step, 0.0) for i in range(int(round(side / step)) + 1)]
+    b = [(math.cos(th) * i * step, math.sin(th) * i * step) for i in range(1, int(round(side / step)) + 1)]
+    return a + b
+
+
+class TestNoLeapForward(unittest.TestCase):
+    """every point within tolerance of a piece, yet the piece far from them: the
+    walk leaped forward between two near points. A side of a traced triangle
+    whose ends rise into the corner roundings came back as an ellipse of ratio
+    0.001 narrower than the tolerance, ends on one side, the other points on the
+    other, running 51 mm round the far tip; an exact corner came back as a
+    hyperbola with a = 1e-8, the walk crossing its vertex between two samples."""
+
+    @staticmethod
+    def _side_into_roundings():
+        head = [(0.0, 0.137), (0.147, 0.036), (0.347, 0.005)]
+        mid = [(0.547 + 0.2 * k, 0.0) for k in range(165)]
+        length = mid[-1][0] + 0.547
+        return head + mid + [(length - x, y) for x, y in reversed(head)]
+
+    def _assert_near_the_points(self, prims, points, tolerance):
+        grey = LineString(points)
+        curve = [q for s in prims for q in s.discretize(tolerance=1e-4)]
+        self.assertLessEqual(_max_distance(prims, points), tolerance + 1e-9)
+        self.assertLessEqual(max(grey.distance(SPoint(q)) for q in curve), tolerance + 1e-9)
+
+    def test_a_narrow_ellipse_does_not_run_round_its_tip(self):
+        points = self._side_into_roundings()
+        prims = simplify_points(points, tolerance=0.1, scale=2.0, closed=False, corner_turn_deg=35)
+        self._assert_near_the_points(prims, points, 0.1)
+
+    def test_a_corner_is_not_a_hyperbola(self):
+        from topo.core.primitives.conics import HyperbolaSeg
+        for turn in (30, 60, 90):
+            points = _corner(turn, 1.0)
+            prims = simplify_points(points, tolerance=0.05, scale=2.0, closed=False, corner_turn_deg=35)
+            with self.subTest(turn=turn):
+                self.assertFalse(any(isinstance(s, HyperbolaSeg) for s in prims))
+                self._assert_near_the_points(prims, points, 0.05)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

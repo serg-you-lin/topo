@@ -9,10 +9,10 @@ sharp corners where it turns — the inverse of discretization.
     simplify_points — the only entry
 
 Three guarantees, all geometric: every given point is within `tolerance` of
-the primitives; the primitives are a head-to-tail chain (an open sequence
-starts and ends exactly at its ends, a closed one closes); a primitive is a
-line or an arc only if its points are one within `tolerance`. Thresholds are
-always the caller's.
+the primitives, which run the short way between two consecutive points; the
+primitives are a head-to-tail chain (an open sequence starts and ends exactly
+at its ends, a closed one closes); a primitive is a line or an arc only if its
+points are one within `tolerance`. Thresholds are always the caller's.
 
 The maths on points (Douglas-Peucker, corners by turn, circle through three
 points, approximating b-spline) lives in `points.py`, `corners.py`,
@@ -137,7 +137,8 @@ def _arc_through_ends(points: List[Point], tolerance: float) -> Optional[CircleS
     def foot(w: float) -> Point:
         return center[0] + radius * math.cos(start + sign * w), center[1] + radius * math.sin(start + sign * w)
 
-    if not _one_pass(points, walked, foot, walked[-1], tolerance):
+    walk = _one_pass(points, walked, foot, walked[-1], tolerance)
+    if walk is None or not _stretches_within(points, walk, foot, _circle_radius_on(radius), None, tolerance):
         return None
     return CircleSeg(center=center, radius=radius, start_angle=start,
                   end_angle=math.atan2(b[1] - center[1], b[0] - center[0]), ccw=ccw)
@@ -160,6 +161,7 @@ def _conic_through_ends(points: List[Point], tolerance: float):
         return None
     kind, center, major_axis, ratio, params = fit
     ta, tm, tb = params[0], params[len(params) // 2], params[-1]
+    a = math.hypot(*major_axis)
     if kind == "hyperbola":
         # on a branch the parameter runs straight from one end to the other: the middle point lies between them
         if not min(ta, tb) < tm < max(ta, tb):
@@ -168,18 +170,23 @@ def _conic_through_ends(points: List[Point], tolerance: float):
         sign = 1.0 if tb > ta else -1.0
         walked = [sign * (t - ta) for t in params]
         at = seg._point
+        radius_on = lambda w0, w1: _hyperbola_radius_on(a, a * ratio, ta + sign * w0, ta + sign * w1)
     else:
         ccw = (tm - ta) % (2 * math.pi) < (tb - ta) % (2 * math.pi)
         seg = EllipseSeg(center=center, major_axis=major_axis, ratio=ratio, start_param=ta, end_param=tb, ccw=ccw)
         sign = 1.0 if ccw else -1.0
         walked = _walked(params, ccw, False)
         at = seg._point_at
-    if not _one_pass(points, walked, lambda w: at(ta + sign * w), walked[-1], tolerance):
+        radius_on = lambda w0, w1: _ellipse_radius_on(a, a * ratio, ta + sign * w0, ta + sign * w1)
+    foot = lambda w: at(ta + sign * w)
+    walk = _one_pass(points, walked, foot, walked[-1], tolerance)
+    if walk is None or not _stretches_within(points, walk, foot, radius_on, None, tolerance):
         return None
     return seg
 
 
-def _one_pass(points: List[Point], walked: List[float], foot, total: float, tolerance: float) -> bool:
+def _one_pass(points: List[Point], walked: List[float], foot, total: float,
+              tolerance: float) -> Optional[List[float]]:
     """The points walk the piece once, in order, like the sequence that gave it.
     `walked[k]`: the parameter of the foot of point k counted from the first in
     the piece's direction, `total` that of the last, `foot(w)` the point of the
@@ -188,21 +195,82 @@ def _one_pass(points: List[Point], walked: List[float], foot, total: float, tole
     within `tolerance`; longer, the piece would pass again where it has been, or
     go round the other way. Where the ends meet (a closed piece) a point there
     is at the end the walk is nearer to. The one check for every fitted piece,
-    sampled points and an exact curve's polygon alike."""
+    sampled points and an exact curve's polygon alike.
+    Returns the walk read that way (a point beyond an end at that end), None if
+    the points do not walk the piece once."""
     start, end = foot(0.0), foot(total)
     reached = 0.0
+    walk: List[float] = []
     for p, w in zip(points, walked):
         near_start, near_end = math.dist(p, start), math.dist(p, end)
         if not 0.0 <= w <= total:
             if min(near_start, near_end) > tolerance:
-                return False
+                return None
             w = 0.0 if near_start <= near_end else total
         elif near_start <= tolerance and near_end <= tolerance:
             w = 0.0 if reached <= total / 2 else total
         if w < reached and math.dist(foot(w), foot(reached)) > tolerance:
-            return False
+            return None
+        walk.append(w)
         reached = max(reached, w)
+    return walk
+
+
+def _stretches_within(points: List[Point], walk: List[float], foot, radius_on, polygon: Optional[float],
+                      tolerance: float) -> bool:
+    """Where the walk moves on, the stretch of the piece between the two feet goes
+    the short way: within the circle of its smallest curvature radius on the
+    chord of the feet (`radius_on(w0, w1)`, 0 when it turns half a turn or more),
+    so at most half that chord off it. A walk that leaps forward between two
+    near points — onto the other side of a piece narrower than `tolerance`, or
+    across the vertex of a hyperbola that is a corner — fails here.
+    `polygon`: the points are a polygon within `polygon` of a known curve (an
+    exact spline's), and the curve between two of them must also be within
+    `tolerance` of the piece: foot gap + sagitta + `polygon`. None: the points
+    are samples, nothing is known between two of them. The one check for every
+    fitted piece, sampled points and an exact curve's polygon alike."""
+    reached, k_reached = walk[0], 0
+    for k in range(1, len(points)):
+        w = walk[k]
+        if w < reached:
+            continue
+        f0, f1 = foot(reached), foot(w)
+        half = math.dist(f0, f1) / 2
+        rho = radius_on(reached, w)
+        if half > rho:
+            return False
+        if polygon is not None:
+            sagitta = 0.0 if math.isinf(rho) else half * half / (rho + math.sqrt(rho * rho - half * half))
+            gap = max(math.dist(points[k_reached], f0), math.dist(points[k], f1))
+            if gap + sagitta + polygon > tolerance:
+                return False
+        reached, k_reached = w, k
     return True
+
+
+def _circle_radius_on(radius: float):
+    """`radius_on` of a circle: its radius on less than half a turn."""
+    return lambda w0, w1: radius if w1 - w0 < math.pi else 0.0
+
+
+def _ellipse_radius_on(a: float, b: float, t0: float, t1: float) -> float:
+    """Smallest curvature radius of the ellipse on the parameters between `t0` and
+    `t1`, 0 on half a turn or more: (a²sin²t + b²cos²t)^(3/2)/(ab) grows with
+    sin²t, minimal at a multiple of π if the span holds one, otherwise at an end."""
+    lo, hi = min(t0, t1), max(t0, t1)
+    if hi - lo >= math.pi:
+        return 0.0
+    s2 = 0.0 if math.floor(hi / math.pi) >= math.ceil(lo / math.pi) else min(math.sin(lo) ** 2, math.sin(hi) ** 2)
+    return (a * a * s2 + b * b * (1 - s2)) ** 1.5 / (a * b)
+
+
+def _hyperbola_radius_on(a: float, b: float, s0: float, s1: float) -> float:
+    """Smallest curvature radius of the hyperbola branch on the parameters between
+    `s0` and `s1`: (a²sinh²s + b²cosh²s)^(3/2)/(ab) grows with |s|, minimal at
+    the vertex (s = 0) if the span holds it, otherwise at the end nearer to it.
+    A branch turns less than half a turn."""
+    s = 0.0 if min(s0, s1) <= 0.0 <= max(s0, s1) else min(abs(s0), abs(s1))
+    return (a * a * math.sinh(s) ** 2 + b * b * math.cosh(s) ** 2) ** 1.5 / (a * b)
 
 
 def _chord_in_order(points: List[Point], tolerance: float) -> bool:
@@ -214,34 +282,6 @@ def _chord_in_order(points: List[Point], tolerance: float) -> bool:
     ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
     walked = [(p[0] - a[0]) * ux + (p[1] - a[1]) * uy for p in points]
     return _one_pass(points, walked, lambda w: (a[0] + w * ux, a[1] + w * uy), length, tolerance)
-
-
-def _chords_within(pts: List[Point], feet: List[Point], radius_between, polygon: float, tolerance: float) -> bool:
-    """Every point of the curve within `tolerance` of the conic, not only the
-    vertices: the curve is within `polygon` of the chords, a chord within the
-    deviation of its ends from the chord between their feet on the conic, and
-    that within the sagitta of the circle of the smallest curvature radius on
-    the arc between the feet (`radius_between(i)`): a less curved curve than a
-    circle deviates less from the chord."""
-    for i in range(len(pts) - 1):
-        rho = radius_between(i)
-        half = math.dist(feet[i], feet[i + 1]) / 2
-        if half > rho:
-            return False
-        gap = max(math.dist(pts[i], feet[i]), math.dist(pts[i + 1], feet[i + 1]))
-        if gap + rho - math.sqrt(rho * rho - half * half) + polygon > tolerance:
-            return False
-    return True
-
-
-def _ellipse_curvature_radius(a: float, b: float, t0: float, t1: float) -> float:
-    """Smallest curvature radius of the ellipse between the nearby parameters `t0`
-    and `t1`: (a²sin²t + b²cos²t)^(3/2)/(ab) grows with sin²t, which is minimal
-    at a multiple of π if the span contains one, otherwise at an end."""
-    d = (t1 - t0 + math.pi) % (2 * math.pi) - math.pi
-    lo, hi = min(t0, t0 + d), max(t0, t0 + d)
-    s2 = 0.0 if math.floor(hi / math.pi) >= math.ceil(lo / math.pi) else min(math.sin(lo) ** 2, math.sin(hi) ** 2)
-    return (a * a * s2 + b * b * (1 - s2)) ** 1.5 / (a * b)
 
 
 def _walked(params: Sequence[float], ccw: bool, closed: bool) -> List[float]:
@@ -258,8 +298,8 @@ def _walked(params: Sequence[float], ccw: bool, closed: bool) -> List[float]:
 def conic_of_spline(spline: BSplineSeg, tolerance: float) -> Optional[EllipseSeg]:
     """The arc (or circle) or ellipse arc (or ellipse) that the spline is: through
     its exact ends, every point of the true curve within `tolerance` of it,
-    proved on the chords of its polygon, walked once in the spline's direction
-    (`_one_pass`).
+    proved on the chords of its polygon (`_stretches_within`), walked once in the
+    spline's direction (`_one_pass`).
     The circle first, simpler; never the hyperbola. None if neither. The polygon
     is refined tenfold at a time, down to FLOAT_NOISE, only while the answer can
     still change: vertices within `tolerance` and chords not yet proved, or too
@@ -298,9 +338,9 @@ def _conic_on(spline: BSplineSeg, polygon: float, tolerance: float) -> Tuple[Opt
             def foot(w: float) -> Point:
                 return center[0] + radius * math.cos(a0 + sign * w), center[1] + radius * math.sin(a0 + sign * w)
 
-            if _one_pass(pts, walked, foot, walked[-1], tolerance):
-                feet = [(center[0] + radius * math.cos(a), center[1] + radius * math.sin(a)) for a in angles]
-                if not _chords_within(pts, feet, lambda i: radius, polygon, tolerance):
+            walk = _one_pass(pts, walked, foot, walked[-1], tolerance)
+            if walk is not None:
+                if not _stretches_within(pts, walk, foot, _circle_radius_on(radius), polygon, tolerance):
                     # the vertices are on the circle, the chords not yet: finer, not the ellipse
                     return None, True
                 a1 = a0 + (2 * math.pi if ccw else -2 * math.pi) if closed else angles[-1]
@@ -316,12 +356,13 @@ def _conic_on(spline: BSplineSeg, polygon: float, tolerance: float) -> Tuple[Opt
     p1 = p0 + (2 * math.pi if ccw else -2 * math.pi) if closed else params[-1]
     ellipse = EllipseSeg(center=center, major_axis=major_axis, ratio=ratio, start_param=p0, end_param=p1, ccw=ccw)
     walked = _walked(params, ccw, closed)
-    if not _one_pass(pts, walked, lambda w: ellipse._point_at(p0 + sign * w), walked[-1], tolerance):
+    foot = lambda w: ellipse._point_at(p0 + sign * w)
+    walk = _one_pass(pts, walked, foot, walked[-1], tolerance)
+    if walk is None:
         return None, False
     a = math.hypot(*major_axis)
-    feet = [ellipse._point_at(t) for t in params]
-    if not _chords_within(pts, feet, lambda i: _ellipse_curvature_radius(a, a * ratio, params[i], params[i + 1]),
-                          polygon, tolerance):
+    radius_on = lambda w0, w1: _ellipse_radius_on(a, a * ratio, p0 + sign * w0, p0 + sign * w1)
+    if not _stretches_within(pts, walk, foot, radius_on, polygon, tolerance):
         return None, True
     return ellipse, False
 
