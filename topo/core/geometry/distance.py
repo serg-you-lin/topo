@@ -12,7 +12,7 @@ a minimum.
 
 How: the boundaries are cut into small pieces with a proved enclosure
 (`pieces.py`); the pairs of pieces whose boxes are within the threshold are the
-candidates; on each a damped Newton descent on the true curves finds the
+candidates; on each a Newton descent on the true curves, in a trust box, finds the
 minimum. On one curve, two pieces with less than 90° of turn between them are
 skipped: a chord perpendicular to the tangent at both ends needs the tangent to
 turn by 90° at least.
@@ -22,14 +22,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Tuple
 
 import numpy as np
 import shapely
 
 from ...precision import FLOAT_NOISE, SAME_POINT
 from ..primitives.mathseg import MathSeg
-from .nearest import nearest_in
 from .pieces import Chain, ChainPieces, Piece, chain_pieces, chains
 
 Point = Tuple[float, float]
@@ -57,21 +56,6 @@ def _primitives(x) -> list:
     if isinstance(x, MathSeg):
         return [x]
     return list(getattr(x, "segments", x))
-
-
-def refine_gap(a: Sequence, b: Sequence, on_a: Point, on_b: Point) -> Gap:
-    """The nearest pair between the primitives `a` and `b` (rings or open pieces),
-    starting from `on_a`, `on_b` taken on the discretizations: alternating
-    projections with `nearest_in` until they stop."""
-    at_a = at_b = (0, math.nan)
-    for _ in range(20):
-        i, s, new_a = nearest_in(a, on_b)
-        j, t, new_b = nearest_in(b, new_a)
-        moved = math.dist(new_a, on_a) + math.dist(new_b, on_b)
-        on_a, on_b, at_a, at_b = new_a, new_b, (i, s), (j, t)
-        if moved < 1e-12:
-            break
-    return Gap(math.dist(on_a, on_b), on_a, on_b, at_a[0], at_a[1], at_b[0], at_b[1])
 
 
 # --- One boundary, cut ---
@@ -643,7 +627,5 @@ def gap(a, b) -> Gap:
     found = _distinct(A, B, False, _search(A, B, False, within + FLOAT_NOISE, nearest=True))
     if found:
         return found[0]
-    ends = [(math.dist(p, q), p, q) for p in (e for s in a for e in s.endpoints())
-            for q in (e for s in b for e in s.endpoints())]
-    _, p, q = min(ends)
-    return refine_gap(a, b, p, q)
+    # the bound is a pair of points of the curves, so some pair of pieces holds a minimum
+    raise RuntimeError("gap(): no minimum found below the distance of two points of the curves")

@@ -24,10 +24,9 @@ from typing import Iterable, List, Tuple
 
 import numpy as np
 import shapely
-import shapely.ops
 
 from ..geometry.measure import reach
-from ..geometry.distance import refine_gap
+from ..geometry.distance import gaps
 from ..primitives.mathseg import DEFAULT_TOLERANCE
 from .edge import Edge
 from .graph import connected_groups
@@ -79,7 +78,7 @@ def _judged_pairs(edges: List[Edge], geoms: list, gap_tolerance: float) -> List[
     """The pairs of edges at true distance <= `gap_tolerance`. The discretizations
     are wrong by up to DEFAULT_TOLERANCE per curve, and their error turns with
     the input: outside the band of 2·DEFAULT_TOLERANCE around the threshold
-    they decide, inside the distance on the primitives."""
+    they decide, inside `gaps` on the primitives."""
     band = 2 * DEFAULT_TOLERANCE
     candidates = near_pairs(geoms, gap_tolerance)
     if not candidates:
@@ -88,12 +87,9 @@ def _judged_pairs(edges: List[Edge], geoms: list, gap_tolerance: float) -> List[
     measured = shapely.distance(np.array(geoms, dtype=object)[left], np.array(geoms, dtype=object)[right])
     pairs = []
     for i, j, d in zip(left.tolist(), right.tolist(), measured.tolist()):
-        if d > gap_tolerance - band:
-            pa, pb = shapely.ops.nearest_points(geoms[i], geoms[j])
-            found = refine_gap([edges[i].segment], [edges[j].segment], (pa.x, pa.y), (pb.x, pb.y))
-            if found.distance > reach(gap_tolerance):   # the threshold is included
-
-                continue
+        # the threshold is included
+        if d > gap_tolerance - band and not gaps(edges[i].segment, edges[j].segment, within=reach(gap_tolerance)):
+            continue
         pairs.append((i, j))
     return pairs
 
