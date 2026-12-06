@@ -9,6 +9,7 @@ de Boor).
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -39,22 +40,18 @@ def _insert_to_degree(p: int, knots: List[float], cpw: List[Tuple[float, float, 
     """Insert `t` in the knot vector until it appears `p` times: there the curve
     passes through a control point and splits into two independent pieces.
     Also at the ends of the span, where an unclamped spline does not pass
-    through a control point; outside the span, nothing."""
+    through a control point; outside the span, nothing. `knots` and `cpw`
+    change in place: an insertion rewrites only the `p` control points it moves."""
     if t < knots[p] or t > knots[-(p + 1)]:
         return knots, cpw
-    while sum(1 for k in knots if k == t) < p:
+    while bisect_right(knots, t) - bisect_left(knots, t) < p:
         span = _bspline_find_span(t, p, knots, len(cpw) - 1)
-        new = []
-        for i in range(len(cpw) + 1):
-            if i <= span - p:
-                new.append(cpw[i])
-            elif i > span:
-                new.append(cpw[i - 1])
-            else:
-                alpha = (t - knots[i]) / (knots[i + p] - knots[i])
-                new.append(tuple(alpha * cpw[i][c] + (1 - alpha) * cpw[i - 1][c] for c in range(3)))
-        knots = knots[:span + 1] + [t] + knots[span + 1:]
-        cpw = new
+        moved = []
+        for i in range(span - p + 1, span + 1):
+            alpha = (t - knots[i]) / (knots[i + p] - knots[i])
+            moved.append(tuple(alpha * cpw[i][c] + (1 - alpha) * cpw[i - 1][c] for c in range(3)))
+        cpw[span - p + 1:span] = moved
+        knots.insert(span + 1, t)
     return knots, cpw
 
 
