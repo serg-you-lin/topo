@@ -327,6 +327,10 @@ def tied_facing_ends(edges: Sequence[Edge], graph, tolerance: float) -> List[Tup
             other = ends[j]
             if j <= i or other.ref is ep.ref or _node(other) == _node(ep):
                 continue
+            # a curve already runs from one to the other (a fillet between two lines):
+            # there is no gap, a stretch would double it
+            if _joined(graph, _node(ep), _node(other)):
+                continue
             d = math.dist(ep.pt, other.pt)
             if GRAPH_EPSILON < d <= tolerance and _ahead(ep, other.pt, tolerance) and _ahead(other, ep.pt, tolerance):
                 candidates.append((d, tuple(sorted((tuple(ep.pt), tuple(other.pt)))), i, j))
@@ -343,6 +347,12 @@ def tied_facing_ends(edges: Sequence[Edge], graph, tolerance: float) -> List[Tup
         taken.update((i, j))
         out.append((ends[i], ends[j], d))
     return out
+
+
+def _joined(graph, a: Point2D, b: Point2D) -> bool:
+    """An edge of `graph` runs between nodes `a` and `b`."""
+    target = graph.canonical(b)
+    return any(graph.canonical(opposite) == target for _, opposite in graph.nodes.get(graph.canonical(a), []))
 
 
 def _ahead(ep: GapEndpoint, q: Point2D, reach: float) -> bool:
