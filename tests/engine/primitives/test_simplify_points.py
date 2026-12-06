@@ -313,6 +313,24 @@ class TestTangentJoints(unittest.TestCase):
         self.assertLessEqual(_max_distance(out, pts), 0.3 + 1e-9)
         self.assertTrue(_is_chain(out, closed=False))
 
+    def test_a_line_between_two_rounds_is_not_eaten_whole(self):
+        # traced raster: the round of a curve slid along the 2.6 line after it up
+        # to its far end, leaving a line of length 0 and, at the next joint, a
+        # round of radius 0
+        from topo.core.geometry.measure import segment_length
+        from topo.precision import SAME_POINT
+        pts = [(395.825, -142.537), (396.0, -142.1), (396.1, -141.1), (396.1, -122.1), (396.0, -121.1),
+               (395.5, -120.1), (395.3, -119.1), (395.3, -118.1), (395.2, -117.1), (394.2, -115.1),
+               (393.8, -114.1), (393.7, -113.1), (393.5, -112.1), (393.1, -111.1), (392.8, -110.1),
+               (392.0, -108.1), (391.5, -107.1), (390.9, -106.1), (390.4, -105.1), (389.8, -104.1),
+               (389.1, -103.1), (388.5, -102.1), (386.7, -100.1), (386.2, -99.1), (385.4, -98.1),
+               (384.4, -97.5), (383.5, -96.8)]
+        for turn in (35, None):
+            out = simplify_points(pts, tolerance=0.3, scale=2.0, closed=False, corner_turn_deg=turn)
+            self.assertGreater(min(segment_length(s) for s in out), SAME_POINT)
+            self.assertLessEqual(_max_distance(out, pts), 0.3 + 1e-9)
+            self.assertTrue(_is_chain(out, closed=False))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

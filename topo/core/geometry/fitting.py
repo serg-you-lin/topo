@@ -690,9 +690,24 @@ def _to_primitives(parts: List[_Part], tolerance: float, corner_turn_deg: Option
 
     previous = {after: k for k in range(n) if (after := next_of(k)) is not None}
     lines = {k: [p.points[0], p.points[-1]] for k, p in enumerate(parts) if p.kind == "line"}
+    sides = {k: (start, end) for k, (start, end) in lines.items()}
 
     def direction(k: int) -> Point:
-        return unit_vector((lines[k][1][0] - lines[k][0][0], lines[k][1][1] - lines[k][0][1]))
+        return unit_vector((sides[k][1][0] - sides[k][0][0], sides[k][1][1] - sides[k][0][1]))
+
+    def bound(k: int, at_end: bool) -> Optional[Point]:
+        """How far back a round at that end of line `k` may slide: up to its
+        other end, or with a joint to round there too up to its middle — each
+        round its own half, whatever the order — always leaving a line of at
+        least `SAME_POINT`; None if the line has no room for it."""
+        start, end = sides[k] if at_end else sides[k][::-1]
+        length = math.dist(start, end)
+        shared = (previous.get(k) if at_end else next_of(k)) is not None
+        keep = length / 2 + SAME_POINT / 2 if shared else SAME_POINT
+        if length - keep <= SAME_POINT:
+            return None
+        f = keep / length
+        return (start[0] + (end[0] - start[0]) * f, start[1] + (end[1] - start[1]) * f)
 
     curves: dict = {}
     for k, part in enumerate(parts):
@@ -707,10 +722,13 @@ def _to_primitives(parts: List[_Part], tolerance: float, corner_turn_deg: Option
             curves[k] = fitted
             continue
         if before is not None and after is not None:
-            vertex = _crossing((lines[before][0], direction(before)), (lines[after][0], direction(after)))
-            if vertex is not None and math.dist(lines[before][0], vertex) > math.dist(*lines[before]) / 2:
-                points = parts[before].points + part.points[1:-1] + parts[after].points
-                rounded = _fillet(lines[before][0], vertex, lines[after][1], points, tolerance, arcs)
+            vertex = _crossing((sides[before][0], direction(before)), (sides[after][0], direction(after)))
+            a_start, b_end = bound(before, True), bound(after, False)
+            if (vertex is not None and a_start is not None and b_end is not None
+                    and math.dist(sides[before][0], vertex) > math.dist(*sides[before]) / 2):
+                points = (_covered(parts[before].points, a_start, sides[before][1]) + part.points[1:-1]
+                          + _covered(parts[after].points, sides[after][0], b_end))
+                rounded = _fillet(a_start, vertex, b_end, points, tolerance, arcs)
                 if rounded is not None:
                     lines[before][1], lines[after][0], piece = rounded
                     curves[k] = [piece]
@@ -726,11 +744,12 @@ def _to_primitives(parts: List[_Part], tolerance: float, corner_turn_deg: Option
         if (after not in lines or _same_line(lines[k], lines[after])
                 or _lines_corner(parts[k], parts[after], tolerance, corner_turn_deg)):
             continue
-        vertex = _crossing((lines[k][0], direction(k)), (lines[after][0], direction(after)))
-        if vertex is None:
+        vertex = _crossing((sides[k][0], direction(k)), (sides[after][0], direction(after)))
+        a_start, b_end = bound(k, True), bound(after, False)
+        if vertex is None or a_start is None or b_end is None:
             continue
-        points = _covered(parts[k].points, *lines[k]) + _covered(parts[after].points, *lines[after])
-        rounded = _fillet(lines[k][0], vertex, lines[after][1], points, tolerance, arcs)
+        points = _covered(parts[k].points, a_start, sides[k][1]) + _covered(parts[after].points, sides[after][0], b_end)
+        rounded = _fillet(a_start, vertex, b_end, points, tolerance, arcs)
         if rounded is not None:
             lines[k][1], lines[after][0], rounds[k] = rounded
 
