@@ -7,7 +7,7 @@ topo itself: the counts in the captions are what the calls return.
     heal.png        curves as an input gives them, and the closed contour heal() reads
     nesting.png     what lies inside what: depth 0, 1, 2, 3
     refit.png       a thousand straight pieces read back as one circle and one ellipse
-    primitives.png  the curves topo models exactly
+    primitives.png  the curves topo holds exactly, each with its class
 
 Usage::
 
@@ -29,7 +29,7 @@ from matplotlib.patches import FancyBboxPatch, Polygon
 
 import topo
 from topo.core.geometry.rings import ring_points
-from topo.primitives import BSplineSeg, CircleSeg, EllipseSeg, HyperbolaSeg, LineSeg, ParabolaSeg
+from topo.primitives import BSplineSeg, CircleSeg, EllipseSeg, FormulaSeg, HyperbolaSeg, LineSeg, ParabolaSeg
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "img"
@@ -147,28 +147,33 @@ def fig_refit():
 
 
 def fig_primitives():
+    """Each curve by its name, with the class that holds it exactly and the call that builds it."""
+    g = topo.geometry
     gallery = [
-        ("LineSeg", "a straight piece", [LineSeg((0, 0), (10, 6))]),
-        ("CircleSeg", "an arc, or the whole circle", [CircleSeg((0, 0), 5, 0.3, 4.4), CircleSeg((13, 0), 3)]),
-        ("EllipseSeg", "an ellipse, or an arc of one",
-         [EllipseSeg((0, 0), (8 * math.cos(0.5), 8 * math.sin(0.5)), 0.45, 0, 2 * math.pi)]),
-        ("ParabolaSeg", "from its vertex and focus", [ParabolaSeg((0, 0), (0, 2), -8, 8)]),
-        ("HyperbolaSeg", "one branch", [HyperbolaSeg((0, 0), (4, 0), 0.8, -1.8, 1.8)]),
-        ("BSplineSeg", "B-spline or NURBS", [BSplineSeg(3, [(0, 0), (3, 7), (7, -5), (11, 6), (14, 0)],
-                                                         [0, 0, 0, 0, 0.5, 1, 1, 1, 1])]),
-        ("ClothoidSeg", "curvature grows with length", topo.geometry.clothoid(6, 14)),
-        ("FormulaSeg", "x(t), y(t) as text: an involute", topo.geometry.involute(2, 7)),
+        ("line", "LineSeg", [LineSeg((0, 0), (10, 6))]),
+        ("arc, circle", "CircleSeg", [CircleSeg((0, 0), 5, 0.3, 4.4), CircleSeg((13, 0), 3)]),
+        ("ellipse", "EllipseSeg", [EllipseSeg((0, 0), (8 * math.cos(0.5), 8 * math.sin(0.5)), 0.45, 0, 2 * math.pi)]),
+        ("parabola", "ParabolaSeg", [ParabolaSeg((0, 0), (0, 2), -8, 8)]),
+        ("hyperbola", "HyperbolaSeg", [HyperbolaSeg((0, 0), (4, 0), 0.8, -1.8, 1.8)]),
+        ("cubic polynomial", "BSplineSeg · geometry.polynomial",
+         g.polynomial([0, 0, 3 * 15 / 40 ** 2, -2 * 15 / 40 ** 3], 0, 40)),
+        ("B-spline, NURBS", "BSplineSeg", [BSplineSeg(3, [(0, 0), (3, 7), (7, -5), (11, 6), (14, 0)],
+                                                       [0, 0, 0, 0, 0.5, 1, 1, 1, 1])]),
+        ("clothoid", "ClothoidSeg · geometry.clothoid", g.clothoid(6, 14)),
+        ("involute of a circle", "FormulaSeg · geometry.involute", g.involute(2, 7)),
+        ("any x(t), y(t)", "FormulaSeg · 3sin 2t, 2sin 3t",
+         [FormulaSeg("3*sin(2*t)", "2*sin(3*t)", 0, 2 * math.pi)]),
     ]
-    fig = plt.figure(figsize=(14, 7.4), facecolor=BG)
-    cols, rows = 4, 2
+    fig = plt.figure(figsize=(14, 6.6), facecolor=BG)
+    cols, rows = 5, 2
     w, h = 0.96 / cols, 0.94 / rows
-    for k, (name, what, segments) in enumerate(gallery):
+    for k, (name, held_by, segments) in enumerate(gallery):
         x, y = 0.02 + (k % cols) * w, 0.03 + (rows - 1 - k // cols) * h
-        ax = panel(fig, (x + 0.005, y + 0.01, w - 0.01, h - 0.02))
-        fig.text(x + 0.018, y + h - 0.035, name, color=INK, family=MONO, fontsize=14, va="top", weight="bold")
-        fig.text(x + 0.018, y + h - 0.08, what, color=FAINT, family=MONO, fontsize=10.5, va="top")
-        ax.set_position((x + 0.03, y + 0.04, w - 0.06, h - 0.17))
-        if isinstance(segments[0], BSplineSeg):
+        ax = panel(fig, (x + 0.004, y + 0.01, w - 0.008, h - 0.02))
+        fig.text(x + 0.014, y + h - 0.035, name, color=INK, family=MONO, fontsize=13, va="top", weight="bold")
+        fig.text(x + 0.014, y + h - 0.085, held_by, color=FAINT, family=MONO, fontsize=8.5, va="top")
+        ax.set_position((x + 0.025, y + 0.04, w - 0.05, h - 0.18))
+        if isinstance(segments[0], BSplineSeg) and len(segments[0].control_points) > 4:
             xs, ys = zip(*segments[0].control_points)
             ax.plot(xs, ys, "o--", color=FAINT, lw=0.8, ms=3)
         stroke(ax, segments, ACCENT, lw=2.2)

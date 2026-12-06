@@ -212,10 +212,11 @@ Shapes are asked of the geometry, not stored: `topo.geometry.contour_shape(conto
 Full cards in `docs/API.md` (`Result`, `Cluster`, `Contour`).
 
 Every curve is exact: a segment is the curve itself, with `point_at(t)` and
-`derivative_at(t)` from its own formula, not a polyline. The kinds in
-`topo.primitives`:
+`derivative_at(t)` from its own formula, not a polyline. A polynomial is held
+as the B-spline it equals (a change of basis, not an approximation); an
+involute, or any curve given as x(t), y(t), as a `FormulaSeg`:
 
-![LineSeg, CircleSeg, EllipseSeg, ParabolaSeg, HyperbolaSeg, BSplineSeg, ClothoidSeg, FormulaSeg](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/primitives.png)
+![Line, arc and circle, ellipse, parabola, hyperbola, cubic polynomial, B-spline, clothoid, involute, and any x(t), y(t): each with the class that holds it](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/primitives.png)
 
 ---
 
