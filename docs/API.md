@@ -1673,7 +1673,8 @@ function the source `ezdxf` document disappears.
 | `role_rules` | list of `RoleRule` — they assign the **role** to the `Edge`s already during translation. Evaluated in order, the first that matches wins, none → `unknown`. The name evaluated by `name`/`name_contains` is the layer; `dashed` and `color` look at the **effective** look (a `ByLayer` entity is resolved to the linetype/colour of its layer). The layer does not leave the adapter: the `Edge` carries only the role. See **`RoleRule`** below. |
 | `skip_layers` | the layers whose geometry is skipped. A sequence matches by **exact name** (case ignored); a function `name -> bool` decides by itself, with the name as it is in the file: part of the name, a regex, an algorithm of your own (`skip_layers=lambda n: "quote" in n.lower()`). By default `()`: every layer is read. To read back a file written by topo without its `loose` and text layers, pass `skip_layers=topo_dxf.SKIP_LAYERS` (`Trash_old` is still read). The curves skipped are counted per layer in one `dxf-layer-skipped` warning in `doc.warnings`. |
 
-**Returns** a `Document`. The diagnostics on the raw file (audit, unexploded
+**Returns** a `Document`. The diagnostics on the raw file (audit, curves the
+audit deleted as invalid — `dxf-audit-removed`, with type and handle —, unexploded
 INSERTs, Z≠0, duplicates removed, types that cannot be re-materialised in output) end up
 in `doc.warnings`; `topo.validate_document(doc)` raises them again.
 
