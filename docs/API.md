@@ -832,6 +832,28 @@ deprecated in 1.1 (`FutureWarning`), removed in 1.3.
 
 ---
 
+### `simplify_spline`
+
+```python
+topo.geometry.simplify_spline(spline, *, tolerance=POINTS_NOISE) -> BSplineSeg
+```
+
+The same spline with fewer control points: knots are removed (each one a control point less) while the curve stays
+within `tolerance` of the original at every parameter. The bound is exact, from the control points of the difference
+between the two curves, not checked on samples. The ends of the domain do not move; on a closed spline the stretches
+next to the seam are untouched, so the seam keeps its point and direction. Rational splines are reduced in
+homogeneous coordinates (the weights stay positive). Degree and parameter domain do not change. `heal()` does not
+call it: it runs only when the caller asks.
+
+```python
+lighter = topo.geometry.simplify_spline(spline, tolerance=0.05)
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `tolerance` is negative, the knots do not match the control points,
+or a weight is not positive.
+
+---
+
 ### `cut_by`
 
 ```python
