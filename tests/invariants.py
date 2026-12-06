@@ -283,7 +283,7 @@ DIAGNOSTIC_CODES = {
 
 # The codes of the DXF adapter: its warnings and notes travel in `Document.warnings` / `Document.notes`.
 DXF_DIAGNOSTIC_CODES = {
-    "warning": {"dxf-audit", "dxf-dimension-no-block", "dxf-dimension-written-number", "dxf-explode-failed",
+    "warning": {"dxf-audit", "dxf-audit-removed", "dxf-dimension-no-block", "dxf-dimension-written-number", "dxf-explode-failed",
                 "dxf-hatch-open-boundary", "dxf-inserts-ignored", "dxf-layer-skipped", "dxf-no-curve",
                 "dxf-not-modeled", "dxf-oda-path"},
     "note": {"dxf-dwg-converted", "dxf-fills-exploded", "dxf-flattened", "dxf-hatches-exploded",

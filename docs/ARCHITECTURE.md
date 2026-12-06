@@ -326,8 +326,8 @@ role, or on the adapter's default (see the table in the README and
   segments that close a loop — `model.feature_closed`) is written closed, the others as N
   native entities (`LINE`/`ARC`/`SPLINE`/`CIRCLE`), **never as `LWPOLYLINE`**
  — so an open curve attached by a consumer comes out
-- **`loose`** is always written, on the layer of each curve's role (`Trash`
-  for `unknown`)
+- **`loose`** is always written, on the layer of each curve's role (`unknown`;
+  `Trash` until 1.3)
 - **texts** are all rewritten, those of the `Result` it receives (with
   their `rendered` image if they have one): in a per-part file, those
   `split` gave to the part
@@ -386,8 +386,8 @@ second is the consumer's):
 : without it, any consumer role stays out of the graph; with
   the consumer's predicate, the roles it declares structural stay
   INSIDE the graph (they close the contours), the others stay out.
-  The output writes it on a DXF layer named after the slug (not
-  `Trash` — it is not garbage), geometry intact.
+  The output writes it on a DXF layer named after the slug, like
+  every role, geometry intact.
   A rule combines neutral signals — source group name, dashing,
   color — all true together; rules are ordered and the first wins
 . topo gives the mechanism, the content is written by the caller: no

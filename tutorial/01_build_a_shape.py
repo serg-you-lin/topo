@@ -15,7 +15,7 @@ contours, each inside the one that contains it. A Cluster is one connected figur
 
 Open afterwards
     tutorial_output/01_build_a_shape/shape.dxf
-    the outer contour is on layer OuterContour, the three inner ones on InnerContour.
+    the outer contour is on the layer of role outer, the three inner ones on the layer of inner.
 
 Try this
     move the circle so it overlaps the rectangle's border, run again, and read what

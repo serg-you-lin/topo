@@ -9,6 +9,7 @@ de Boor).
 from __future__ import annotations
 
 import math
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Tuple
 
@@ -39,22 +40,18 @@ def _insert_to_degree(p: int, knots: List[float], cpw: List[Tuple[float, float, 
     """Insert `t` in the knot vector until it appears `p` times: there the curve
     passes through a control point and splits into two independent pieces.
     Also at the ends of the span, where an unclamped spline does not pass
-    through a control point; outside the span, nothing."""
+    through a control point; outside the span, nothing. `knots` and `cpw`
+    change in place: an insertion rewrites only the `p` control points it moves."""
     if t < knots[p] or t > knots[-(p + 1)]:
         return knots, cpw
-    while sum(1 for k in knots if k == t) < p:
+    while bisect_right(knots, t) - bisect_left(knots, t) < p:
         span = _bspline_find_span(t, p, knots, len(cpw) - 1)
-        new = []
-        for i in range(len(cpw) + 1):
-            if i <= span - p:
-                new.append(cpw[i])
-            elif i > span:
-                new.append(cpw[i - 1])
-            else:
-                alpha = (t - knots[i]) / (knots[i + p] - knots[i])
-                new.append(tuple(alpha * cpw[i][c] + (1 - alpha) * cpw[i - 1][c] for c in range(3)))
-        knots = knots[:span + 1] + [t] + knots[span + 1:]
-        cpw = new
+        moved = []
+        for i in range(span - p + 1, span + 1):
+            alpha = (t - knots[i]) / (knots[i + p] - knots[i])
+            moved.append(tuple(alpha * cpw[i][c] + (1 - alpha) * cpw[i - 1][c] for c in range(3)))
+        cpw[span - p + 1:span] = moved
+        knots.insert(span + 1, t)
     return knots, cpw
 
 
@@ -96,40 +93,6 @@ def _flat_polygon(piece: list, tolerance: float, out: List[Point]) -> None:
             left, right = _halves(c)
             stack.append(right)
             stack.append(left)
-
-
-def _advances(pts: List[Point]) -> bool:
-    """Some direction d has d·(P[k+1] − P[k]) > 0 for every leg that is not
-    zero: d·C(t) − c is then a Bernstein form with one sign change at most
-    (positive weights), one root at most by Descartes, so the piece never
-    returns to a point it has passed."""
-    angles = sorted(math.atan2(b[1] - a[1], b[0] - a[0]) for a, b in zip(pts, pts[1:]) if a != b)
-    if not angles:
-        return False
-    gaps = [b - a for a, b in zip(angles, angles[1:])] + [angles[0] + 2 * math.pi - angles[-1]]
-    return max(gaps) > math.pi
-
-
-def monotone_pieces(seg: "BSplineSeg", size: float) -> List["BSplineSeg"]:
-    """The spline as consecutive Bézier pieces, in order, each advancing along
-    one direction so it cannot meet itself; a piece that does not is halved
-    until its control points lie within `size` of its start (a cusp)."""
-    out: List[BSplineSeg] = []
-    for _, _, piece in seg._pieces():
-        stack = [piece]
-        while stack:
-            c = stack.pop()
-            pts = [(x / w, y / w) for x, y, w in c]
-            span = max(math.dist(pts[0], q) for q in pts)
-            if not _advances(pts) and span > size:
-                left, right = _halves(c)
-                stack += [right, left]
-                continue
-            ws = [w for _, _, w in c]
-            p = len(c) - 1
-            out.append(BSplineSeg(p, pts, [0.0] * (p + 1) + [1.0] * (p + 1),
-                                  None if all(w == ws[0] for w in ws) else ws))
-    return out
 
 
 def _derivative_points(points: List[tuple], knots: List[float], p: int) -> List[tuple]:
@@ -179,6 +142,7 @@ class BSplineSeg(MathSeg):
         # spline is never modified in place — reversed/rotated make a new one.
         self._points: dict = {}
         self._pieces_cache: Optional[list] = None
+        self._derivative_cache: Optional[tuple] = None   # (homogeneous points, their derivative's)
 
     @property
     def algebra(self) -> Algebra:
@@ -290,10 +254,12 @@ class BSplineSeg(MathSeg):
             return (0.0, 0.0)
         t0, t1 = self.t_range
         t = min(max(t, t0), t1)
-        weights = self.weights or [1.0] * len(ctrl)
-        h = [(c[0] * w, c[1] * w, w) for c, w in zip(ctrl, weights)]
+        if self._derivative_cache is None:
+            weights = self.weights or [1.0] * len(ctrl)
+            h = [(c[0] * w, c[1] * w, w) for c, w in zip(ctrl, weights)]
+            self._derivative_cache = (h, _derivative_points(h, knots, p))
+        h, d = self._derivative_cache
         a = _deboor(t, p, knots, h)
-        d = _derivative_points(h, knots, p)
         da = _deboor(t, p - 1, knots[1:-1], d) if p > 1 else d[_bspline_find_span(t, 1, knots, len(ctrl) - 1) - 1]
         x, y = a[0] / a[2], a[1] / a[2]
         return ((da[0] - da[2] * x) / a[2], (da[1] - da[2] * y) / a[2])

@@ -6,7 +6,7 @@ them) and approximating (the least rich that stays within a tolerance).
 """
 
 import math
-from typing import Tuple, List
+from typing import List, Optional, Tuple
 import numpy as np
 
 from .points import Point
@@ -82,20 +82,27 @@ def _chord_params(points: List[Point]) -> List[float]:
     return t
 
 
-def _least_squares(points: np.ndarray, t: List[float], degree: int, count: int):
-    """Spline of degree `degree` with `count` control points, least squares on the
-    points, first and last fixed (Piegl & Tiller 9.4.1, knots by averaging, eq.
-    9.68-9.69). Returns `(control, knots, max_error)`: the error is the distance
-    of each point from the curve at its parameter, which bounds the true
-    distance from the curve from above."""
-    m, n, p = len(points) - 1, count - 1, degree
+def _averaged_knots(t: List[float], degree: int, count: int) -> List[float]:
+    """Clamped knots for `count` control points on the parameters `t`, by
+    averaging (Piegl & Tiller eq. 9.68-9.69)."""
+    m, n, p = len(t) - 1, count - 1, degree
     d = (m + 1) / (n - p + 1)
     inner = []
     for j in range(1, n - p + 1):
         i = int(j * d)
         alpha = j * d - i
         inner.append((1 - alpha) * t[i - 1] + alpha * t[i])
-    knots = [0.0] * (p + 1) + inner + [1.0] * (p + 1)
+    return [0.0] * (p + 1) + inner + [1.0] * (p + 1)
+
+
+def _least_squares(points: np.ndarray, t: List[float], degree: int, count: int):
+    """Spline of degree `degree` with `count` control points, least squares on the
+    points, first and last fixed (Piegl & Tiller 9.4.1, knots by averaging, eq.
+    9.68-9.69). Returns `(control, knots, max_error)`: the error is the distance
+    of each point from the curve at its parameter, which bounds the true
+    distance from the curve from above."""
+    n, p = count - 1, degree
+    knots = _averaged_knots(t, p, count)
     basis = np.array([_bspline_basis_row(u, p, knots, n) for u in t])
     q0, qm = points[0], points[-1]
     rhs = points[1:-1] - np.outer(basis[1:-1, 0], q0) - np.outer(basis[1:-1, n], qm)
@@ -138,3 +145,81 @@ def approximate_bspline(points: List[Point], degree: int, tolerance: float) -> T
             lo = mid
     control, knots = best
     return [(float(x), float(y)) for x, y in control], [float(k) for k in knots]
+
+
+def _directed_least_squares(points: np.ndarray, t: List[float], degree: int, count: int,
+                            start_direction: Optional[Point], end_direction: Optional[Point], closed: bool):
+    """`_least_squares` with the direction of travel fixed at the ends: the
+    second control point on the ray of `start_direction` from the first, the
+    last but one on the ray of `end_direction` back from the last (where the
+    tangent of a clamped spline lies). `closed` (first point == last point):
+    the two directions are one, the unknown v with P1 = P0 + v and
+    P(n-1) = P0 - λ·v, λ the ratio of the end knot spans, so the derivative
+    goes on across the seam. All the conditions are linear. Returns
+    `(control, knots, max_error)`, or None when a handle points backwards."""
+    m, n, p = len(points) - 1, count - 1, degree
+    knots = _averaged_knots(t, p, count)
+    basis = np.array([_bspline_basis_row(u, p, knots, n) for u in t])
+    q0, qm = points[0], points[-1]
+    # each control point as constant + coefficient · unknown (one entry per unknown it depends on)
+    constant = {0: q0, n: qm}
+    terms: dict = {}
+    unknowns = 0
+    handles = []
+    if closed:
+        if n < 3:
+            return None
+        lam = (1 - knots[n]) / knots[p + 1]
+        constant[1], constant[n - 1] = q0, q0
+        terms[1] = [(0, 1.0, (1.0, 0.0)), (1, 1.0, (0.0, 1.0))]
+        terms[n - 1] = [(0, -lam, (1.0, 0.0)), (1, -lam, (0.0, 1.0))]
+        unknowns = 2
+    else:
+        if start_direction is not None:
+            constant[1], terms[1] = q0, [(unknowns, 1.0, start_direction)]
+            handles.append(unknowns)
+            unknowns += 1
+        if end_direction is not None:
+            if n - 1 in constant:
+                return None
+            constant[n - 1], terms[n - 1] = qm, [(unknowns, -1.0, end_direction)]
+            handles.append(unknowns)
+            unknowns += 1
+    free = [k for k in range(1, n) if k not in constant]
+    for k in free:
+        constant[k] = np.zeros(2)
+        terms[k] = [(unknowns, 1.0, (1.0, 0.0)), (unknowns + 1, 1.0, (0.0, 1.0))]
+        unknowns += 2
+    rows = basis[1:-1]
+    a = np.zeros((2 * (m - 1), unknowns))
+    rhs = points[1:-1] - sum(np.outer(rows[:, k], c) for k, c in constant.items())
+    for k, entries in terms.items():
+        for j, coefficient, (dx, dy) in entries:
+            a[: m - 1, j] += rows[:, k] * coefficient * dx
+            a[m - 1:, j] += rows[:, k] * coefficient * dy
+    x, *_ = np.linalg.lstsq(a, np.concatenate([rhs[:, 0], rhs[:, 1]]), rcond=None)
+    if any(x[j] <= 0 for j in handles):
+        return None
+    control = np.zeros((n + 1, 2))
+    for k in range(n + 1):
+        control[k] = constant[k] + sum((x[j] * coefficient * np.array(direction) for j, coefficient, direction in terms.get(k, [])),
+                                       np.zeros(2))
+    error = float(np.max(np.hypot(*(basis @ control - points).T)))
+    return control, knots, error
+
+
+def approximate_bspline_directed(points: List[Point], degree: int, tolerance: float, *,
+                                 start_direction: Optional[Point] = None, end_direction: Optional[Point] = None,
+                                 closed: bool = False) -> Optional[Tuple[List[Point], List[float]]]:
+    """`approximate_bspline` that leaves along `start_direction` and arrives
+    along `end_direction` (unit vectors, None: free), or with `closed` (the
+    first point repeated as the last) meets itself with one direction: the
+    fewest control points within `tolerance`. None when no count is enough."""
+    pts = np.array(points, dtype=np.float64)
+    t = _chord_params(points)
+    for count in range(degree + 1, len(points) + 2):
+        fit = _directed_least_squares(pts, t, degree, count, start_direction, end_direction, closed)
+        if fit is not None and fit[2] <= tolerance:
+            control, knots, _ = fit
+            return [(float(x), float(y)) for x, y in control], [float(k) for k in knots]
+    return None

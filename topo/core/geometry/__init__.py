@@ -12,12 +12,15 @@ Public (below):
     concentric.py     concentric circles; arcs around a circle
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
     regions.py        point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
-    strips.py         distance between two boundaries and the closest pair (`gap`, `Gap`)
+    distance.py       distance between two boundaries: the nearest pair (`gap`), every local minimum
+                      below a threshold, within one boundary too (`gaps`); `Gap`
     axis.py           rectangles covered by strokes, lines that cross them, sides on another's edge, dimension on the axes;
                       strokes on the axes
     measure.py        length of a segment and how much of it lies in a box,
                       the vertices of an open trace
     lines.py          also: strokes grouped by line
+    fitting.py        points back to primitives: lines, arcs, conics, splines within a tolerance (`simplify_points`)
+    knot_removal.py   a spline with fewer control points within a guaranteed deviation (`simplify_spline`)
 
 Building blocks (imported from the submodule, internal):
     measure.py        a segment's reach in a direction, the longest segment, a threshold with its float margin (reach)
@@ -30,7 +33,10 @@ Building blocks (imported from the submodule, internal):
     strips.py         a strip between two contours, an open contour where the strips cover it
                       (the facts on the hierarchy are in topo.tools.strips)
     intersections.py  line/line, circle/line, circle/circle
-                      (public: `intersections(a, b)` between any two primitives)
+                      (public: `intersections(a, b)` between any two primitives,
+                      `overlaps(a, b)` the stretches they share)
+    nearest.py        the nearest point of a primitive, with its parameter
+    pieces.py         a boundary as chains of smooth spans, cut into pieces with a proved enclosure
     lines.py, axis.py also: distance from a line, collinearity, intervals, strokes inside a box
     measure.py        also: angle of a chord, length of a polyline
 """
@@ -49,8 +55,10 @@ from .measure import (
     track_points,
 )
 from .regions import point_on_contour, ContourPoint, nearest_point, cut_by, contour_minus, contour_union
-from .intersections import intersections
-from .strips import gap, Gap
+from .intersections import intersections, Intersection, overlaps, Overlap
+from .distance import gap, gaps, Gap
+from .fitting import simplify_points
+from .knot_removal import simplify_spline
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
     axis_lines, AxisLine,
@@ -66,7 +74,9 @@ __all__ = [
     "segment_length", "length_inside",
     "track_points",
     "point_on_contour", "ContourPoint", "nearest_point", "cut_by", "contour_minus", "contour_union", "intersections",
-    "gap", "Gap",
+    "Intersection", "overlaps", "Overlap",
+    "gap", "gaps", "Gap",
+    "simplify_points", "simplify_spline",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",
 ]

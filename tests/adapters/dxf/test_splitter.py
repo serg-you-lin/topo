@@ -50,10 +50,9 @@ import ezdxf
 import topo
 import topo_dxf
 from topo_dxf.text_extractor import TEXT_TYPES
-from topo_dxf.layers import (
-    LAYER_OUTER, LAYER_INNER, TRASH_LAYER,
-    ALL_LAYERS,
-)
+from topo_dxf.layers import ALL_LAYERS, role_to_dxf_layer
+
+LAYER_OUTER, LAYER_INNER, TRASH_LAYER = (role_to_dxf_layer(r) for r in ("outer", "inner", "unknown"))
 from tests.paths import DATA, drawing
 EXAMPLES_DIR = DATA
 
@@ -283,7 +282,6 @@ class TestUnitSplitLayers(unittest.TestCase):
 
     def test_001_all_layers_present(self):
         """All the standard topo layers are present in the child document."""
-        from topo_dxf.layers import LAYER_OUTER, LAYER_INNER, TRASH_LAYER
         expected = {LAYER_OUTER, LAYER_INNER, TRASH_LAYER}
         for path in self.generated:
             child_doc = ezdxf.readfile(path)
@@ -401,7 +399,6 @@ class TestIntegrationContours(unittest.TestCase):
 
     def test_001_lwpolyline_outer_closed(self):
         """LWPOLYLINE on OuterContour in the children is closed=True."""
-        from topo_dxf.layers import LAYER_OUTER
         children = self._children("two_parts.dxf", "two_parts")
         self.assertGreater(len(children), 0)
         for fname, msp in children.items():
@@ -413,7 +410,6 @@ class TestIntegrationContours(unittest.TestCase):
 
     def test_002_lwpolyline_inner_closed(self):
         """LWPOLYLINE on InnerContour/Hole in the children is closed=True."""
-        from topo_dxf.layers import LAYER_INNER
         children = self._children("pline_with_hole.dxf", "pline_with_hole")
         for fname, msp in children.items():
             for e in msp.query("LWPOLYLINE"):
@@ -424,7 +420,6 @@ class TestIntegrationContours(unittest.TestCase):
 
     def test_003_circle_outer_esportato(self):
         """CIRCLE on OuterContour is exported to the child file."""
-        from topo_dxf.layers import LAYER_OUTER
         children = self._children("cerchi_ciambella.dxf", "cerchi_ciambella")
         self.assertGreater(len(children), 0,
                            "No child file from cerchi_ciambella.dxf")
@@ -437,7 +432,6 @@ class TestIntegrationContours(unittest.TestCase):
 
     def test_004_spline_outer_esportato(self):
         """File with SPLINE: at least one child contains a structural SPLINE on OuterContour."""
-        from topo_dxf.layers import LAYER_OUTER
         children = self._children("intricato_doppio.dxf", "intricato_doppio")
         figli_con_outer = [
             fname for fname, msp in children.items()
@@ -450,7 +444,6 @@ class TestIntegrationContours(unittest.TestCase):
 
     def test_006_spline_parametri_preservati(self):
         """The SPLINEs written in the children preserve the source's key parameters."""
-        from topo_dxf.layers import LAYER_OUTER
         src_doc = ezdxf.readfile(str(drawing("intricato_doppio.dxf")))
         src_splines = list(src_doc.modelspace().query("SPLINE"))
         self.assertGreater(len(src_splines), 0, "The source fixture contains no SPLINE")
@@ -474,7 +467,6 @@ class TestIntegrationContours(unittest.TestCase):
         """Regression: for every file in tests/data/, every structural LWPOLYLINE in the
         children is closed=True, on the layers without SPLINE/ELLIPSE: a mixed contour
         is written in open pieces that close together (`write_segments`)."""
-        from topo_dxf.layers import LAYER_OUTER, LAYER_INNER
         structural = {LAYER_OUTER, LAYER_INNER}
         # the drawings that were in the root are now in golden_faces/ (one name, one copy)
         sources = {p.name: p for d in (EXAMPLES_DIR / "golden_faces", EXAMPLES_DIR) for p in Path(d).glob("*.dxf")}
@@ -511,7 +503,6 @@ class TestIntegrationLayers(unittest.TestCase):
 
     def test_001_outer_layer_colore_canonico(self):
         """LAYER_OUTER has topo's palette green in every child file."""
-        from topo_dxf.layers import LAYER_OUTER
         from topo_dxf.layers import color_for_role
         COLOR_OUTER = color_for_role("outer")
         for f in self.files:
@@ -524,7 +515,6 @@ class TestIntegrationLayers(unittest.TestCase):
 
     def test_002_all_topo_layers_present(self):
         """All the standard topo layers are present in every child file."""
-        from topo_dxf.layers import LAYER_OUTER, LAYER_INNER, TRASH_LAYER
         expected = {LAYER_OUTER, LAYER_INNER, TRASH_LAYER}
         for f in self.files:
             child_doc = ezdxf.readfile(str(f))

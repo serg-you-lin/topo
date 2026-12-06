@@ -158,7 +158,7 @@ topo_dxf.to_dxf(result)
 
 ```python
 # "spline" entity — the fields are those of BSplineSeg, taken 1:1
-segments = topo.experimental.simplify_points(points, tolerance=0.01, scale=25.0, arcs=False, corner_turn_deg=35)
+segments = topo.geometry.simplify_points(points, tolerance=0.01, scale=25.0, arcs=False, corner_turn_deg=35)
 doc = topo.load_geometry([
     {
         "type": "spline",
@@ -676,19 +676,44 @@ line: a difference of direction is in it, there is no separate angle. Strokes le
 
 ---
 
-### `intersections`
+### `intersections`, `Intersection`, `overlaps`, `Overlap`
 
 ```python
-topo.geometry.intersections(a, b) -> list[Point]
+topo.geometry.intersections(a, b) -> list[Intersection]   # Intersection((x, y), t_a, t_b, kind)
+topo.geometry.overlaps(a, b) -> list[Overlap]             # Overlap(start, end, t_a, t_b)
 ```
 
-The points where two primitives meet: crossings and touches, endpoints included.
+`intersections`: the points where two primitives meet: crossings and touches, endpoints included.
 Exact between `LineSeg`, `CircleSeg`, and between a line and any conic (closed form); on `BSplineSeg` and
 `EllipseSeg` within `SAME_POINT` (0.001), because there is no closed
 form. Two overlapping strokes (same line, same circle) give no points: their
-meeting is a stretch.
+meeting is a stretch, given by `overlaps`; two strokes of one line or one circle that only touch end to end give
+that point.
 
-**Mutates** nothing.
+An `Intersection` is the tuple `(x, y)` (used as any point: `x, y = p`, `math.dist(p, q)`, `p == (2, 0)`) with
+`t_a`, `t_b`, the parameter of the point on `a` and on `b` (the `t` of `point_at`, in `t_range`: exactly an end of
+it when the point is within float noise of that end; nan on a spline whose knots do not define it), and `kind`:
+
+- `"end"`: an end of either curve (which one, its exact `t` says); a full circle or ellipse has no ends;
+- `"tangent"`: the two directions closer than the angle at which two curves stay within float noise of each other
+  for more than `SAME_POINT` (sin θ < 2·`FLOAT_NOISE`/`SAME_POINT`, about 0.11°);
+- `"crossing"`: otherwise.
+
+`overlaps`: the stretches longer than float noise that `a` and `b` share, each from `start` to `end` in the
+direction of `a`; `t_a`, `t_b` the parameters of `start` and `end` on each (`t_b` decreases when `b` runs the
+other way; on a full circle a stretch across its start has `t[0] > t[1]`, the whole circle `t[0] == t[1]`). Exact
+between lines and between arcs and circles. A line and a conic, or two conics of different kinds, share no stretch
+(they meet in at most four points), however close they run: an arc of radius 1e9 along a line is still an arc.
+
+```python
+a = topo.primitives.LineSeg(start=(0, 0), end=(10, 0))
+b = topo.primitives.LineSeg(start=(15, 0), end=(5, 0))
+topo.geometry.intersections(a, b)   # []
+topo.geometry.overlaps(a, b)        # [Overlap(start=(5.0, 0.0), end=(10.0, 0.0), t_a=(0.5, 1.0), t_b=(1.0, 0.5))]
+```
+
+**Mutates** nothing. **Raises** (`overlaps`) `NotImplementedError` for the pairs that can share a stretch but are
+not computed: two ellipses, parabolas or hyperbolas, a spline or another curve with anything.
 
 ---
 
@@ -730,14 +755,16 @@ where the result falls on the contour, pass it to `point_on_contour`.
 ### `gap`, `Gap`
 
 ```python
-topo.geometry.gap(a, b) -> Gap        # Gap(distance, on_a, on_b)
+topo.geometry.gap(a, b) -> Gap        # Gap(distance, on_a, on_b, index_a, t_a, index_b, t_b)
 ```
 
 The minimum distance between the boundaries `a` and `b`, and the closest pair of points: `on_a` on `a`, `on_b` on
-`b`. Each is a `Contour`, any object with `.segments`, or a list of primitives (a ring, or open pieces). Boundaries that
+`b`. `index_a`, `t_a`: the primitive of `a` that `on_a` falls on (the first one, at a vertex) and its parameter
+there (the `t` of `point_at`); the same for `b`. Each of `a` and `b` is a `Contour`, any object with `.segments`, a
+list of primitives (a ring, or open pieces), or one primitive. Boundaries that
 touch or cross give 0 within float noise: compare with a small threshold (1e-6 mm), never with `== 0`. One
 boundary inside the other gives the distance between the two boundaries, not 0: it is about boundaries, not regions.
-Exact on lines, arcs and circles; on splines and ellipses refined on the true curve.
+It is the nearest of the minima `gaps` finds, on the true curves.
 
 ```python
 cluster = result.clusters[0]
@@ -746,6 +773,84 @@ g.distance       # 0.0 where the inner touches the outer
 ```
 
 **Mutates** nothing. **Raises** `ValueError` if `a` or `b` is empty.
+
+---
+
+### `gaps`
+
+```python
+topo.geometry.gaps(a, b=None, *, within) -> list[Gap]
+```
+
+Every local minimum of the distance between the boundaries `a` and `b` that is at most `within`, nearest first.
+Without `b`, the minima of `a` with itself: between its primitives, inside one curve, between its rings — a neck,
+a slot, two sides of one contour closer than a given width. `a` and `b` are taken as `gap` takes them.
+
+A minimum is a pair of points facing each other (the chord perpendicular to both curves), or a corner or an end
+that no move along either curve brings closer; a crossing is a minimum at 0. Within one curve, two points with less
+than `SAME_POINT` of curve between them are one point: a joint, a tip, a cusp is never a minimum. Two stretches at
+constant distance (parallel lines, concentric arcs, the straight walls of a spline) give one `Gap`, halfway along the
+stretch of `a`, or at the start of `a` when it goes all the way round; constant means within float noise. Found on the
+true curves of every primitive type: pieces with a proved enclosure, a Newton descent on each pair of pieces closer
+than `within`.
+
+```python
+for g in topo.geometry.gaps(contour, within=1.0):
+    g.distance, g.on_a, g.on_b      # where the contour comes closer to itself than 1 mm
+```
+
+**Mutates** nothing. **Raises** `ValueError` if a boundary is empty or `within` is not a finite number >= 0.
+
+---
+
+### `simplify_points`
+
+```python
+topo.geometry.simplify_points(points, *, tolerance=POINTS_NOISE, scale, closed=True, corner_turn_deg,
+                              arcs=True, spline_degree=3) -> list[MathSeg]
+```
+
+A sequence of points (traced from a raster, a curve written as points) back to primitives: a head-to-tail chain
+(open: its ends exactly the first and last point; closed: it closes), every point within `tolerance` of it except
+the one sample on each side of a corner the sampling had cut off. A line where straight, an arc through its ends
+where the radius is constant, else an ellipse or a hyperbola through its ends, a spline within `tolerance` elsewhere;
+a piece runs the short way between two consecutive points. A corner where the curve turns at least
+`corner_turn_deg` over `scale` (the caller's choice: sparse points cannot tell), or with `None` where no smooth
+curve passes within `tolerance` over `scale` (dense points only, as `heal()`'s refit); it comes back sharp at the
+crossing of its two sides. `arcs=False`: only lines and splines. Where the points have no corner, consecutive pieces
+meet with one direction: a line keeps its own line (its ends may slide along it), the curve beside it leaves along
+it (an arc tangent to it if one is within `tolerance`, else a spline), two lines meet through a round; a closed
+contour without corners has no seam. Points with a turn sharper than that between two samples (a spike shorter
+than `scale`) stay a polygon there.
+
+```python
+prims = topo.geometry.simplify_points(traced, tolerance=0.1, scale=2.0, corner_turn_deg=35)
+```
+
+**Mutates** nothing. `topo.experimental.simplify_points(points, tolerance, scale, closed, ...)` is the old form,
+deprecated in 1.1 (`FutureWarning`), removed in 1.3.
+
+---
+
+### `simplify_spline`
+
+```python
+topo.geometry.simplify_spline(spline, *, tolerance=POINTS_NOISE) -> BSplineSeg
+```
+
+The same spline with fewer control points: knots are removed (each one a control point less) while the curve stays
+within `tolerance` of the original at every parameter. The bound is exact, from the control points of the difference
+between the two curves, not checked on samples. The ends of the domain do not move; on a closed spline the stretches
+next to the seam are untouched, so the seam keeps its point and direction. Rational splines are reduced in
+homogeneous coordinates (the weights stay positive). Degree and parameter domain do not change. `heal()` does not
+call it: it runs only when the caller asks.
+
+```python
+lighter = topo.geometry.simplify_spline(spline, tolerance=0.05)
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `tolerance` is negative, the knots do not match the control points,
+or a weight is not positive.
 
 ---
 
@@ -1251,7 +1356,7 @@ guarantees. The adapters are separate packages (§8, §9):
   segment with role and style), `EdgeStyle`, the texts, the overlay
   and the roles: `ContourRole`, `role_str`, `normalize_role`,
   `is_structural_role`. The four most used are also in `topo.<Name>`.
-- **`topo.experimental`** — what is used with no promise of stability: the steps of `heal()` and the building blocks of `outlines()` (§3), the viewer (§4), `rotate_*`, `simplify_points`.
+- **`topo.experimental`** — what is used with no promise of stability: the steps of `heal()` and the building blocks of `outlines()` (§3), the viewer (§4), `rotate_*`.
 
 ```python
 import topo
@@ -1441,7 +1546,7 @@ The engine knows only three roles: `unknown`, `outer`, `inner` (any other meanin
 `frame`, `title_block`, `section`, …). It goes through `normalize_role()` — cleaned
 into a slug `[a-z0-9_-]` ≤ 64 chars — and topo preserves it without raising; in
 the output the DXF adapter writes it by default on a layer **named after the slug**,
-grey (`unknown` → `Trash`, red), unless the caller chooses otherwise
+grey (`unknown` red, on `Trash` until 1.3), unless the caller chooses otherwise
 (`topo_dxf.to_dxf(layers=..., role_styles=...)`). `role_str(role)` gives the string value whether the role is a
 constant or a slug.
 
@@ -1568,7 +1673,8 @@ function the source `ezdxf` document disappears.
 | `role_rules` | list of `RoleRule` — they assign the **role** to the `Edge`s already during translation. Evaluated in order, the first that matches wins, none → `unknown`. The name evaluated by `name`/`name_contains` is the layer; `dashed` and `color` look at the **effective** look (a `ByLayer` entity is resolved to the linetype/colour of its layer). The layer does not leave the adapter: the `Edge` carries only the role. See **`RoleRule`** below. |
 | `skip_layers` | the layers whose geometry is skipped. A sequence matches by **exact name** (case ignored); a function `name -> bool` decides by itself, with the name as it is in the file: part of the name, a regex, an algorithm of your own (`skip_layers=lambda n: "quote" in n.lower()`). By default `()`: every layer is read. To read back a file written by topo without its `loose` and text layers, pass `skip_layers=topo_dxf.SKIP_LAYERS` (`Trash_old` is still read). The curves skipped are counted per layer in one `dxf-layer-skipped` warning in `doc.warnings`. |
 
-**Returns** a `Document`. The diagnostics on the raw file (audit, unexploded
+**Returns** a `Document`. The diagnostics on the raw file (audit, curves the
+audit deleted as invalid — `dxf-audit-removed`, with type and handle —, unexploded
 INSERTs, Z≠0, duplicates removed, types that cannot be re-materialised in output) end up
 in `doc.warnings`; `topo.validate_document(doc)` raises them again.
 
@@ -1692,7 +1798,7 @@ entities from the source; the header says millimetres (`$INSUNITS` 4,
 |---|---|
 | `filter_cluster` | `callable(Cluster) -> bool` — writes only the clusters that pass; `loose` and texts are all written. For one file per part, the part comes from `topo.split` (§3), which has already divided them. |
 | `exclude_types` | set of `dxftype`s to remove from the document (e.g. `{"TEXT"}`). |
-| `include_loose` | `True` (default): the curves of `result.loose` go on the layer of their role (`Trash` for `unknown`). Whoever opens the file must be able to see every entity of the starting drawing. |
+| `include_loose` | `True` (default): the curves of `result.loose` go on the layer of their role (`unknown`; `Trash` until 1.3). Whoever opens the file must be able to see every entity of the starting drawing. |
 | `allow_invalid` | `True` (default): an invalid `result` is written all the same (`loose` and texts), as `to_svg` does. `False` → `ValueError`: for the caller that hands the file to a machine. |
 | `layers` | where each role goes: `{role: "Name"}`, or `{role: function(element) -> name}` to split the entities of a role over several layers by looking at the element written (the `Contour`, the element of `cluster.overlay`, the curve of `loose` or the `Text`). A role you do not name stays at the adapter's default: `OuterContour`, `InnerContour`, `Trash` for `unknown`, the slug for every other role. |
 | `role_styles` | how each role is drawn: `{role: RoleStyle}` (see below). It acts on the layer — everything is written BYLAYER — and on a layer shared by several roles the first one written wins. A role with a style has its layer even without entities. Underneath there is always topo's palette (`DEFAULT_ROLE_STYLES`): the map adds the caller's roles and changes only the fields it gives. |
@@ -1764,12 +1870,16 @@ caller does not pass `layers=`:
 
 | name | value | |
 |---|---|---|
-| `topo_dxf.LAYER_OUTER` | `"OuterContour"` | role `outer` |
-| `topo_dxf.LAYER_INNER` | `"InnerContour"` | role `inner` |
-| `topo_dxf.TRASH_LAYER` | `"Trash"` | role `unknown` |
 | `topo_dxf.LAYER_ANNOTATION` | `"Annotation"` | texts and dimensions without a role |
-| `topo_dxf.DEFAULT_LAYERS` | `{role: layer}` | the three engine roles |
-| `topo_dxf.SKIP_LAYERS` | `("Trash", "Annotation")` | the writer's `loose` and text layers: pass them as `skip_layers` to read a topo file back without them |
+| `topo_dxf.SKIP_LAYERS` | `("Trash", "unknown", "Annotation")` | the writer's layers of `unknown` (`Trash` before 1.3, `unknown` after) and of texts: pass them as `skip_layers` to read a topo file back without them |
+
+A role's layer is the role's own name. Until 1.3 the default keeps the names
+of 1.0 for the engine's roles — `outer` → `OuterContour`, `inner` →
+`InnerContour`, `unknown` → `Trash` — and `to_dxf` raises a `FutureWarning`
+when it writes on them; `layers={"outer": "outer", "inner": "inner",
+"unknown": "unknown"}` switches now and silences it. `LAYER_OUTER`,
+`LAYER_INNER`, `TRASH_LAYER` and `DEFAULT_LAYERS` are deprecated in 1.1 and
+removed in 1.3: `role_to_dxf_layer(role)` gives a role's layer.
 
 ```python
 topo_dxf.role_to_dxf_layer(role, element=None, *, layers: LayerMap = None) -> str

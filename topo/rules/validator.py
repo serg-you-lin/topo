@@ -113,7 +113,7 @@ def validate_result(result: Result) -> None:
         # can cross where the curves do not)
         ring = cluster.outer.points()
         if len(ring) > 2 and not LineString(ring + ring[:1]).is_simple:
-            crossings = chain_crossings(cluster.outer.segments, closed=True)
+            crossings = chain_crossings(cluster.outer.segments)
             if crossings:
                 result.warnings.append(Diagnostic(
                     "self-intersecting", f"{label}: the outer contour crosses itself",

@@ -127,6 +127,27 @@ class TestAudit(_TmpDir):
         self.assertEqual(warning.message, "7 problems found by the ezdxf audit")
         self.assertEqual(warning.notes, tuple(f"problem {i}" for i in range(5)))
 
+    def test_a_curve_the_audit_deletes_is_warned_with_its_handle(self):
+        # a cubic with 3 control points: the audit removes it as a fix, not an error
+        doc = ezdxf.new("R2010")
+        msp = doc.modelspace()
+        spline = msp.add_spline()
+        spline.dxf.degree = 3
+        spline.control_points = [(0, 0), (5, 5), (10, 0)]
+        spline.knots = [0, 0, 0, 1, 1, 1]
+        msp.add_line((10, 0), (20, 0))
+        loaded = topo_dxf.load_dxf(self.save(doc))
+        self.assertEqual(len(loaded.edges), 1)
+        [warning] = [w for w in loaded.warnings if w.code == "dxf-audit-removed"]
+        self.assertEqual(warning.message, "curves the ezdxf audit deleted as invalid, not read: 1")
+        self.assertTrue(warning.notes[0].startswith(f"SPLINE #{spline.dxf.handle}: "))
+
+    def test_a_clean_file_has_no_removal_warning(self):
+        doc = ezdxf.new("R2010")
+        doc.modelspace().add_line((0, 0), (10, 0))
+        loaded = topo_dxf.load_dxf(self.save(doc))
+        self.assertEqual([w for w in loaded.warnings if w.code == "dxf-audit-removed"], [])
+
 
 class TestLeaderWithNoString(unittest.TestCase):
 

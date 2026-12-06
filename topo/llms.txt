@@ -97,15 +97,15 @@ Text: position, text, height, rotation, width_factor, role, cluster_ref, halign,
   - 46-61 (1.7 KB) Which output gives you what
 - 62-78 (0.9 KB) How to write a call
 - 79-94 (0.6 KB) Golden path
-- 95-150 (25.4 KB) Functions — `topo.<name>`
-- 151-168 (5.4 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
-  - 169-178 (0.5 KB) Debug/inspect (stdout only, 3 levels in order)
-- 179-215 (9.0 KB) Domain types
-- 216-226 (1.3 KB) Roles — open vocabulary
-  - 227-288 (2.6 KB) Building your own role + palette (external-tool recipe)
-- 289-310 (1.2 KB) Reading by outlines: `outlines()`
-  - 311-343 (1.4 KB) Consumer recipe
-- 344-373 (6.8 KB) Hard rules (violate these = broken output)
-- 374-391 (3.8 KB) Experimental — `topo.experimental`, no stability guarantee
-- 392-405 (1.1 KB) Module layout (only if you need to import something not re-exported)
+- 95-154 (29.6 KB) Functions — `topo.<name>`
+- 155-172 (5.9 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
+  - 173-182 (0.5 KB) Debug/inspect (stdout only, 3 levels in order)
+- 183-219 (9.0 KB) Domain types
+- 220-230 (1.3 KB) Roles — open vocabulary
+  - 231-292 (2.6 KB) Building your own role + palette (external-tool recipe)
+- 293-314 (1.2 KB) Reading by outlines: `outlines()`
+  - 315-347 (1.4 KB) Consumer recipe
+- 348-377 (6.8 KB) Hard rules (violate these = broken output)
+- 378-394 (2.9 KB) Experimental — `topo.experimental`, no stability guarantee
+- 395-408 (1.1 KB) Module layout (only if you need to import something not re-exported)
 <!-- /gen:sections -->

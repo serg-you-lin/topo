@@ -213,9 +213,10 @@ def _(): return topo.is_structural_role("outer") and topo.is_structural_role("in
 def _():
     rs = topo.model.role_style
     return (rs("outer").color, rs("inner").color, rs("unknown").color, rs("mark").color) == ((0, 255, 0), (255, 255, 0), (255, 0, 0), (128, 128, 128))
-@claim("topo_dxf layers OuterContour/InnerContour/Trash/Annotation; SKIP_LAYERS=(Trash, Annotation)")
+@claim("topo_dxf LAYER_ANNOTATION=Annotation; SKIP_LAYERS=(Trash, unknown, Annotation); until 1.3 outer/inner/unknown -> OuterContour/InnerContour/Trash")
 def _():
-    return (topo_dxf.LAYER_OUTER, topo_dxf.LAYER_INNER, topo_dxf.TRASH_LAYER, topo_dxf.LAYER_ANNOTATION) == ("OuterContour", "InnerContour", "Trash", "Annotation") and tuple(topo_dxf.SKIP_LAYERS) == ("Trash", "Annotation")
+    return (topo_dxf.LAYER_ANNOTATION == "Annotation" and tuple(topo_dxf.SKIP_LAYERS) == ("Trash", "unknown", "Annotation")
+            and tuple(topo_dxf.role_to_dxf_layer(r) for r in ("outer", "inner", "unknown")) == ("OuterContour", "InnerContour", "Trash"))
 @claim("role_to_dxf_layer: other role -> slug; unknown -> Trash")
 def _(): return topo_dxf.role_to_dxf_layer("mark") == "mark" and topo_dxf.role_to_dxf_layer("unknown") == "Trash"
 

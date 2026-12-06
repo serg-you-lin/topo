@@ -21,7 +21,7 @@ import ezdxf
 from ezdxf.addons import odafc
 
 from .sanitize import sanitize, _explode_inserts, _explode_hatches, _explode_fills, _explode_leaders
-from .adapter import DxfAdapter
+from .adapter import DxfAdapter, _CURVE_TYPES
 from .text_extractor import DxfTextExtractor, bare_dimensions, carries_string, hand_written_dimensions
 from topo.model import Diagnostic, Document, RoleRule
 
@@ -89,6 +89,29 @@ def _warn_non_roundtrip_types(msp, sink: list, verbose: bool = False) -> list[st
             "dxf-not-modeled", f"entity types topo does not model, not written back by to_dxf(): {', '.join(lost)}",
             notes=["their geometry is not in the Document"]), verbose)
     return lost
+
+
+def _curve_handles(doc) -> dict[str, str]:
+    """Handle → type of every curve in the model space and in the blocks."""
+    return {e.dxf.handle: e.dxftype()
+            for block in doc.blocks if not block.name.lower().startswith("*paper_space")
+            for e in block if e.dxftype() in _CURVE_TYPES}
+
+
+def _warn_removed_curves(doc, before: dict[str, str], auditor, sink: list, verbose: bool = False) -> None:
+    """Warn about the curves the ezdxf audit deleted (a SPLINE with too few control
+    points): the audit records them only as fixes, and they would vanish unsaid."""
+    gone = [h for h in before if doc.entitydb.get(h) is None or not doc.entitydb[h].is_alive]
+    if not gone:
+        return
+    reasons = [str(fix.message) for fix in auditor.fixes]
+    notes = []
+    for handle in gone:
+        reason = next((r for r in reasons if f"(#{handle})" in r), "")
+        notes.append(f"{before[handle]} #{handle}" + (f": {reason}" if reason else ""))
+    _emit(sink, Diagnostic(
+        "dxf-audit-removed", f"curves the ezdxf audit deleted as invalid, not read: {len(gone)}",
+        notes=notes[:5] + ([f"and {len(gone) - 5} more"] if len(gone) > 5 else [])), verbose)
 
 
 def _warn_bare_dimensions(msp, sink: list, verbose: bool = False) -> None:
@@ -297,7 +320,9 @@ def load_dxf(
     texts = DxfTextExtractor(doc.modelspace(), role_rules).extract()
     _warn_bare_dimensions(doc.modelspace(), warnings, verbose)
 
+    curves = _curve_handles(doc)
     auditor = doc.audit()
+    _warn_removed_curves(doc, curves, auditor, warnings, verbose)
     if auditor.errors:
         _emit(warnings, Diagnostic(
             "dxf-audit", f"{len(auditor.errors)} problems found by the ezdxf audit",

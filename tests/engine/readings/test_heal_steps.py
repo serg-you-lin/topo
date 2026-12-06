@@ -304,7 +304,7 @@ class TestGapOntoCurve(unittest.TestCase):
         doc = topo.load_segments([LineSeg(start=(x - 5, y), end=(x, y)),
                                   CircleSeg(center=(x + 0.3, y), radius=0.1)])
         counts = []
-        real = gaps.intersections
+        real = gaps.meeting_points
 
         def counted(a, b, *args, **kwargs):
             hits = real(a, b, *args, **kwargs)
@@ -313,7 +313,7 @@ class TestGapOntoCurve(unittest.TestCase):
 
         for name, move, back, _ in [("in place", lambda d: d, lambda g: g, None)] + list(MOTIONS):
             counts.clear()
-            with mock.patch.object(gaps, "intersections", counted):
+            with mock.patch.object(gaps, "meeting_points", counted):
                 healed = topo.experimental.close_free_gaps(list(moved(doc, move).edges), 0.5)
             self.assertIn(2, counts, name)
             ends = [back(Point(e.segment.end)).coords[0] for e in healed if isinstance(e.segment, LineSeg)]

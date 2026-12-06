@@ -23,7 +23,7 @@ from ..topology.edge import node_point
 from ...precision import NEAR_FULL_ARC_MISSING_DEG, NEAR_GAP_FACTOR
 from ..geometry.points import circle_through
 from ..geometry.regions import end_tangent, nearest_point, translation_meeting
-from ..primitives.spline import BSplineSeg, monotone_pieces
+from ..primitives.spline import BSplineSeg
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import DEFAULT_TOLERANCE, segment_endpoints, segment_is_closed
 from ..primitives.conics import CircleSeg, is_arc
@@ -441,7 +441,7 @@ def self_crossings(edges: List[Edge]) -> List[Tuple[float, float]]:
         # simple is decided on the curve
         if not isinstance(seg, BSplineSeg) or LineString(seg.discretize()).is_simple:
             continue
-        found += chain_crossings(monotone_pieces(seg, SAME_POINT), closed=seg.closed)
+        found += chain_crossings([seg])
     return found
 
 
