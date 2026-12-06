@@ -23,6 +23,7 @@ arithmetic, and its tangent in the box of its derivative's.
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence, Tuple
@@ -55,19 +56,28 @@ def _angle(v: Point) -> Optional[float]:
 
 # --- Spans ---
 
-def _bernstein(p: int, u: float) -> List[float]:
+@functools.lru_cache(maxsize=None)
+def _binomials(p: int) -> Tuple[float, ...]:
+    return tuple(float(math.comb(p, i)) for i in range(p + 1))
+
+
+def _powers(p: int, u: float) -> Tuple[List[float], List[float]]:
+    """(u⁰ … uᵖ, (1 − u)⁰ … (1 − u)ᵖ): every Bernstein polynomial of degree
+    up to `p` at `u` is a product of the two."""
     v = 1.0 - u
     up, vp = [1.0] * (p + 1), [1.0] * (p + 1)
     for i in range(1, p + 1):
         up[i] = up[i - 1] * u
         vp[i] = vp[i - 1] * v
-    return [math.comb(p, i) * up[i] * vp[p - i] for i in range(p + 1)]
+    return up, vp
 
 
-def _combine(c: Sequence[tuple], u: float) -> Tuple[float, float, float]:
-    """The point at `u` of the homogeneous Bézier `c`."""
+def _combine(c: Sequence[tuple], up: List[float], vp: List[float]) -> Tuple[float, float, float]:
+    """The point of the homogeneous Bézier `c` at the `u` of `_powers`."""
+    q = len(c) - 1
     x = y = w = 0.0
-    for b, (cx, cy, cw) in zip(_bernstein(len(c) - 1, u), c):
+    for k, a, z, (cx, cy, cw) in zip(_binomials(q), up, vp[q::-1], c):
+        b = k * a * z
         x += b * cx
         y += b * cy
         w += b * cw
@@ -103,10 +113,15 @@ class Span:
         """(point, first derivative, second derivative) at `t`, in `t`."""
         if self.bezier is not None:
             h = self.t1 - self.t0
-            u = (t - self.t0) / h
-            x, y, w = _combine(self.bezier, u)
-            dx, dy, dw = (v / h for v in _combine(self._d1, u))
-            ddx, ddy, ddw = ((v / h / h for v in _combine(self._d2, u)) if self._d2 else (0.0, 0.0, 0.0))
+            up, vp = _powers(len(self.bezier) - 1, (t - self.t0) / h)
+            x, y, w = _combine(self.bezier, up, vp)
+            dx, dy, dw = _combine(self._d1, up, vp)
+            dx, dy, dw = dx / h, dy / h, dw / h
+            if self._d2:
+                ddx, ddy, ddw = _combine(self._d2, up, vp)
+                ddx, ddy, ddw = ddx / h / h, ddy / h / h, ddw / h / h
+            else:
+                ddx, ddy, ddw = 0.0, 0.0, 0.0
             cx, cy = x / w, y / w
             d1 = ((dx - dw * cx) / w, (dy - dw * cy) / w)
             d2 = ((ddx - 2 * dw * d1[0] - ddw * cx) / w, (ddy - 2 * dw * d1[1] - ddw * cy) / w)
