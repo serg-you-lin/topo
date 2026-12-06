@@ -539,6 +539,28 @@ def _tangent_arc(points: List[Point], direction: Point, at_start: bool, toleranc
     return CircleSeg(center=center, radius=radius, start_angle=t_e, end_angle=t_a, ccw=not ccw)
 
 
+def _segment_distances(xs: np.ndarray, ys: np.ndarray, a: Point, b: Point) -> np.ndarray:
+    """`distance_to_segment` of every point (`xs`, `ys`) from `a`-`b`, same arithmetic."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length_sq = dx * dx + dy * dy
+    if length_sq == 0:
+        return np.hypot(xs - a[0], ys - a[1])
+    t = np.clip(((xs - a[0]) * dx + (ys - a[1]) * dy) / length_sq, 0.0, 1.0)
+    return np.hypot(xs - (a[0] + t * dx), ys - (a[1] + t * dy))
+
+
+def _arc_distances(xs: np.ndarray, ys: np.ndarray, center: Point, r: float, t0: float, t1: float) -> np.ndarray:
+    """`_arc_distance` of every point (`xs`, `ys`) from the arc t0 → t1, same arithmetic."""
+    ox, oy = xs - center[0], ys - center[1]
+    radial = np.abs(np.hypot(ox, oy) - r)
+    lo, hi = min(t0, t1), max(t0, t1)
+    if hi - lo >= 2 * math.pi:
+        return radial
+    ends = [(center[0] + r * math.cos(t), center[1] + r * math.sin(t)) for t in (t0, t1)]
+    to_end = np.minimum(np.hypot(xs - ends[0][0], ys - ends[0][1]), np.hypot(xs - ends[1][0], ys - ends[1][1]))
+    return np.where(np.mod(np.arctan2(oy, ox) - lo, 2 * math.pi) <= hi - lo, radial, to_end)
+
+
 def _fillet(a_start: Point, vertex: Point, b_end: Point, points: List[Point], tolerance: float,
             arcs: bool) -> Optional[Tuple[Point, Point, Primitive]]:
     """The round tangent to the line `a_start`->`vertex` and to `vertex`->`b_end`,
@@ -564,18 +586,27 @@ def _fillet(a_start: Point, vertex: Point, b_end: Point, points: List[Point], to
         center = (ta[0] + radius * normal[0], ta[1] + radius * normal[1])
         return ta, tb, center, radius, math.atan2(ta[1] - center[1], ta[0] - center[0])
 
-    def distances(back: float) -> List[float]:
-        ta, tb, center, radius, t0 = round_at(back)
-        return [min(distance_to_segment(q, a_start, ta), distance_to_segment(q, tb, b_end),
-                    _arc_distance(q, center, radius, t0, t0 + theta)) for q in points]
+    xs = np.array([q[0] for q in points], dtype=float)
+    ys = np.array([q[1] for q in points], dtype=float)
+    measured = {}
+
+    def distances(back: float) -> Tuple[float, float]:
+        """(farthest distance, sum of squared distances) of the points from the
+        line, round, line path; each `back` is measured once."""
+        if back not in measured:
+            ta, tb, center, radius, t0 = round_at(back)
+            d = np.minimum(np.minimum(_segment_distances(xs, ys, a_start, ta), _segment_distances(xs, ys, tb, b_end)),
+                           _arc_distances(xs, ys, center, radius, t0, t0 + theta))
+            measured[back] = (float(d.max()), sum((d * d).tolist()))
+        return measured[back]
 
     def farthest(back: float) -> float:
-        return max(distances(back))
+        return distances(back)[0]
 
     def squares(back: float) -> float:
         """Sum of squared distances, infinite where a point leaves `tolerance`."""
-        d = distances(back)
-        return sum(x * x for x in d) if max(d) <= tolerance else math.inf
+        far, total = distances(back)
+        return total if far <= tolerance else math.inf
 
     def valley(objective, backs: List[float]) -> float:
         """A coarse scan finds the valley, a ternary search refines it."""
