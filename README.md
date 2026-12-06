@@ -12,6 +12,8 @@ contours, and nothing is silently dropped — then tells you their structure:
 which contours close, which lies inside which, what is connected to what. Same
 input, same answer, every run.
 
+![Curves as an input gives them, and the one closed contour heal() reads from them](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/heal.png)
+
 The result is a clean, lossless model: healed contours, their containment
 hierarchy, the texts that came with the geometry, and an open overlay where your
 code attaches its own meaning. It renders out to JSON or SVG, and back to the
@@ -124,6 +126,8 @@ returns a `Network`; a reading of it gives a `Result`.
 These are the two readings built so far; others can be composed from the same
 healed network (below).
 
+![faces(): each contour with its depth, solid and void alternating](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/nesting.png)
+
 ```python
 result = topo.heal(doc, max_gap=0.5).outlines()
 for cluster in result.clusters:              # one connected figure per outline
@@ -141,6 +145,11 @@ order — see `docs/API.md` (the steps of `heal()`).
 
 topo names geometry, never its use. A circle is a circle; what it is for is a
 consumer's reading.
+
+A run of short straight pieces comes back from `heal()` as the curve it traces,
+so a shape is read from true curves, not from their pieces:
+
+![A thousand straight pieces read back as one CircleSeg and one EllipseSeg](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/refit.png)
 
 ```python
 for cluster in result.clusters:
@@ -201,6 +210,12 @@ Contour     segments (LineSeg / CircleSeg / EllipseSeg / BSplineSeg)   role
 
 Shapes are asked of the geometry, not stored: `topo.geometry.contour_shape(contour)`.
 Full cards in `docs/API.md` (`Result`, `Cluster`, `Contour`).
+
+Every curve is exact: a segment is the curve itself, with `point_at(t)` and
+`derivative_at(t)` from its own formula, not a polyline. The kinds in
+`topo.primitives`:
+
+![LineSeg, CircleSeg, EllipseSeg, ParabolaSeg, HyperbolaSeg, BSplineSeg, ClothoidSeg, FormulaSeg](https://raw.githubusercontent.com/serg-you-lin/topo/v1.0.2/docs/img/primitives.png)
 
 ---
 

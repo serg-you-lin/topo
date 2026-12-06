@@ -11,6 +11,7 @@ path is the same wherever the script is started from.
 |---|---|
 | `gen_llms.py` | fills the generated blocks of `topo/llms.txt` (signatures, types, LLM.md section map); `--check` exits 1 if stale or over its size cap |
 | `gen_index.py` | writes `docs/INDEX.md`; `--check` exits 1 if it is stale or the dependency rule is broken |
+| `readme_figures.py` | draws the README's figures into `docs/img/` from topo's own calls (input in `scripts/data/readme_curves.json`); the README cites them pinned to the release tag |
 | `release_check.py` | exits 0 only when topo is *1.0-ready* |
 | `check_map_shrink.py` | checks the local decision log and to-do list against the full text they were shortened from |
 | `audit_fixtures.py` | the files the suite uses without having them in git |
