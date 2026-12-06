@@ -8,11 +8,13 @@ sharp corners where it turns — the inverse of discretization.
 
     simplify_points — the only entry
 
-Three guarantees, all geometric: every given point is within `tolerance` of
+Four guarantees, all geometric: every given point is within `tolerance` of
 the primitives, which run the short way between two consecutive points; the
 primitives are a head-to-tail chain (an open sequence starts and ends exactly
 at its ends, a closed one closes); a primitive is a line or an arc only if its
-points are one within `tolerance`. Thresholds are always the caller's.
+points are one within `tolerance`; where the points have no corner,
+consecutive primitives meet with one direction. Thresholds are always the
+caller's.
 
 The maths on points (Douglas-Peucker, corners by turn, circle through three
 points, approximating b-spline) lives in `points.py`, `corners.py`,
@@ -26,16 +28,20 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from ..primitives.line import LineSeg, distance_to_segment
 from ..primitives.spline import BSplineSeg
 from ..primitives.mathseg import MathSeg, Point
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, is_arc
-from .measure import FLOAT_NOISE, track_length
+from .measure import FLOAT_NOISE, SAME_POINT, segment_length, track_length, unit_vector
+from .regions import end_tangent
 from .points import (
     DEFAULT_DUPLICATE_TOLERANCE, circle_through, douglas_peucker, drop_duplicate_points,
     even_spacing, fit_circle_kasa, offset_from_line,
 )
-from .spline_fit import approximate_bspline
+from .rings import _arc_distance
+from .spline_fit import approximate_bspline, approximate_bspline_directed
 from .curve_tests import within_chord, within_circle_through, within_conic_through, within_smooth_curve
 from .corners import turn_corners
 from ...precision import POINTS_NOISE
@@ -47,9 +53,11 @@ DEFAULT_SPLINE_DEGREE = 3
 
 @dataclass
 class _Part:
-    """A piece of the sequence: `kind` "line" or "curve", with the points it covers (ends shared with the neighbours)."""
+    """A piece of the sequence: `kind` "line" or "curve", with the points it covers (ends shared with the neighbours).
+    `corner_after`: the joint with the next piece is a corner."""
     kind: str
     points: List[Point]
+    corner_after: bool = False
 
 
 def _signed_turn(a: Point, b: Point, c: Point) -> float:
@@ -461,6 +469,7 @@ def _restore_corners(parts: List[_Part], closed: bool, tolerance: float, scale: 
                 and before.kind == "line" and after.kind == "line" and before is not after
                 and track_length(part.points) < scale and _is_rounding(part, before, after, tolerance, corner_turn_deg)
                 and _corner(before, after, part.points, tolerance, scale) is not None):
+            before.corner_after = True
             continue
         kept.append(part)
     parts = kept
@@ -496,14 +505,239 @@ def _join_seam(prims: List[Primitive], tolerance: float) -> List[Primitive]:
     return prims
 
 
-def _to_primitives(parts: List[_Part], tolerance: float, arcs: bool, degree: int) -> List[Primitive]:
+def _without_seam(parts: List[_Part]) -> List[_Part]:
+    """A contour without corners, opened at one of its points: when the first
+    and the last piece are both curves, the opening is no point of the contour
+    and the two become one curve."""
+    if len(parts) > 2 and parts[0].kind == "curve" and parts[-1].kind == "curve":
+        merged = _Part("curve", parts[-1].points + parts[0].points[1:], parts[0].corner_after)
+        return parts[1:-1] + [merged]
+    return parts
+
+
+def _tangent_arc(points: List[Point], direction: Point, at_start: bool, tolerance: float) -> Optional[CircleSeg]:
+    """The arc leaving the first point along `direction` (`at_start`), or
+    arriving at the last one along it, through the other end, if every point
+    is within `tolerance` of it."""
+    a, e = (points[0], points[-1]) if at_start else (points[-1], points[0])
+    d = direction if at_start else (-direction[0], -direction[1])
+    normal = (-d[1], d[0])
+    w = (e[0] - a[0], e[1] - a[1])
+    den = 2 * (w[0] * normal[0] + w[1] * normal[1])
+    if abs(den) <= FLOAT_NOISE:
+        return None
+    signed = (w[0] ** 2 + w[1] ** 2) / den          # the radius, signed along the normal
+    center, radius, ccw = (a[0] + signed * normal[0], a[1] + signed * normal[1]), abs(signed), signed > 0
+    t_a = math.atan2(a[1] - center[1], a[0] - center[0])
+    t_e = math.atan2(e[1] - center[1], e[0] - center[0])
+    sweep = ((t_e - t_a) if ccw else (t_a - t_e)) % (2 * math.pi)
+    t_end = t_a + sweep if ccw else t_a - sweep
+    if any(_arc_distance(q, center, radius, t_a, t_end) > tolerance for q in points):
+        return None
+    if at_start:
+        return CircleSeg(center=center, radius=radius, start_angle=t_a, end_angle=t_e, ccw=ccw)
+    return CircleSeg(center=center, radius=radius, start_angle=t_e, end_angle=t_a, ccw=not ccw)
+
+
+def _fillet(a_start: Point, vertex: Point, b_end: Point, points: List[Point], tolerance: float,
+            arcs: bool) -> Optional[Tuple[Point, Point, Primitive]]:
+    """The round tangent to the line `a_start`->`vertex` and to `vertex`->`b_end`,
+    its ends sliding along the two lines (never past their far ends), the radius
+    by least squares on `points`: `(end on a, end on b, arc)` — the cubic of the
+    arc without `arcs` — if every point is within `tolerance` of the line,
+    round, line path."""
+    da = unit_vector((vertex[0] - a_start[0], vertex[1] - a_start[1]))
+    db = unit_vector((b_end[0] - vertex[0], b_end[1] - vertex[1]))
+    if da is None or db is None:
+        return None
+    theta = math.atan2(da[0] * db[1] - da[1] * db[0], da[0] * db[0] + da[1] * db[1])
+    if abs(theta) <= FLOAT_NOISE or abs(theta) >= math.pi - FLOAT_NOISE:
+        return None
+    half = math.tan(abs(theta) / 2)
+    reach = min(math.dist(a_start, vertex), math.dist(vertex, b_end))
+    normal = (-da[1], da[0]) if theta > 0 else (da[1], -da[0])
+
+    def round_at(back: float):
+        """(end on a, end on b, centre, radius, start angle) of the round whose ends are `back` from the vertex."""
+        radius = back / half
+        ta, tb = (vertex[0] - back * da[0], vertex[1] - back * da[1]), (vertex[0] + back * db[0], vertex[1] + back * db[1])
+        center = (ta[0] + radius * normal[0], ta[1] + radius * normal[1])
+        return ta, tb, center, radius, math.atan2(ta[1] - center[1], ta[0] - center[0])
+
+    def distances(back: float) -> List[float]:
+        ta, tb, center, radius, t0 = round_at(back)
+        return [min(distance_to_segment(q, a_start, ta), distance_to_segment(q, tb, b_end),
+                    _arc_distance(q, center, radius, t0, t0 + theta)) for q in points]
+
+    def farthest(back: float) -> float:
+        return max(distances(back))
+
+    def squares(back: float) -> float:
+        """Sum of squared distances, infinite where a point leaves `tolerance`."""
+        d = distances(back)
+        return sum(x * x for x in d) if max(d) <= tolerance else math.inf
+
+    def valley(objective, backs: List[float]) -> float:
+        """A coarse scan finds the valley, a ternary search refines it."""
+        best = min(range(len(backs)), key=lambda i: objective(backs[i]))
+        lo, hi = backs[max(best - 1, 0)], backs[min(best + 1, len(backs) - 1)]
+        for _ in range(30):
+            m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+            if objective(m1) <= objective(m2):
+                hi = m2
+            else:
+                lo = m1
+        return (lo + hi) / 2
+
+    backs = [reach * f for f in np.geomspace(1e-3, 1.0, 40)]
+    # whether a round within tolerance exists: the smallest farthest distance (its
+    # value is stable, the radius reaching it may not be: the farthest point is
+    # often one the round does not move); which one: least squares among them
+    tightest = valley(farthest, backs)
+    if farthest(tightest) > tolerance:
+        return None
+    back = valley(squares, sorted(backs + [tightest]))
+    if squares(back) == math.inf:
+        back = tightest
+    ta, tb, center, radius, t0 = round_at(back)
+    if arcs:
+        return ta, tb, CircleSeg(center=center, radius=radius, start_angle=t0,
+                                 end_angle=math.atan2(tb[1] - center[1], tb[0] - center[0]), ccw=theta > 0)
+    handle = 4.0 / 3.0 * math.tan(abs(theta) / 4) * radius
+    control = [ta, (ta[0] + handle * da[0], ta[1] + handle * da[1]), (tb[0] - handle * db[0], tb[1] - handle * db[1]), tb]
+    return ta, tb, BSplineSeg(degree=3, control_points=control, knots=[0.0] * 4 + [1.0] * 4)
+
+
+def _directed_curve(points: List[Point], tolerance: float, arcs: bool, degree: int,
+                    start_direction: Optional[Point], end_direction: Optional[Point]) -> Optional[Primitive]:
+    """A curved piece that leaves along `start_direction` and arrives along
+    `end_direction` (None: free): with `arcs` and one direction the tangent
+    arc through the other end, else a spline; None if nothing is within `tolerance`."""
+    if arcs and (start_direction is None) != (end_direction is None):
+        arc = _tangent_arc(points, start_direction or end_direction, start_direction is not None, tolerance)
+        if arc is not None:
+            return arc
+    fit = approximate_bspline_directed(points, degree, tolerance, start_direction=start_direction,
+                                       end_direction=end_direction)
+    if fit is None:
+        return None
+    return BSplineSeg(degree=degree, control_points=fit[0], knots=fit[1])
+
+
+def _leaves_along(piece: Primitive, direction: Point, at_end: bool) -> bool:
+    """`piece` already runs along `direction` at that end: over its length it
+    would stray from it by less than `SAME_POINT`."""
+    u = end_tangent(piece, at_end)
+    sine = abs(u[0] * direction[1] - u[1] * direction[0])
+    return u[0] * direction[0] + u[1] * direction[1] > 0 and segment_length(piece) * sine <= SAME_POINT
+
+
+def _lines_corner(a: _Part, b: _Part, tolerance: float, corner_turn_deg: Optional[float]) -> bool:
+    """The two consecutive lines make a corner, by the caller's rule as in
+    `turn_corners`: they turn by at least `corner_turn_deg`, or with None no
+    smooth curve passes within `tolerance` of the points of both — judged
+    over the two lines, not over `scale`: a sharp angle between two long
+    sides looks smooth through a window shorter than them."""
+    if corner_turn_deg is not None:
+        return _line_turn(a, b) >= corner_turn_deg
+    return not within_smooth_curve(a.points + b.points[1:], tolerance)
+
+
+def _covered(points: List[Point], start: Point, end: Point) -> List[Point]:
+    """The points of a line's piece that the line still covers after a round
+    shortened it: those whose foot falls between `start` and `end`."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length2 = dx * dx + dy * dy
+    return [q for q in points if 0.0 <= ((q[0] - start[0]) * dx + (q[1] - start[1]) * dy) <= length2]
+
+
+def _same_line(a: List[Point], b: List[Point]) -> bool:
+    """Two lines (start, end) that are one: each end within `SAME_POINT` of the other's line."""
+    return (all(abs(offset_from_line(q, *a)) <= SAME_POINT for q in b)
+            and all(abs(offset_from_line(q, *b)) <= SAME_POINT for q in a))
+
+
+def _to_primitives(parts: List[_Part], tolerance: float, corner_turn_deg: Optional[float], arcs: bool, degree: int,
+                   closed: bool) -> List[Primitive]:
+    """The primitives of the pieces, meeting tangent at every joint that is no
+    corner: a line stays on its own line, its ends may only slide along it; a
+    curve between two lines is the round tangent to both, else a spline leaving
+    along one and arriving along the other; a curve beside one line leaves along
+    it; two lines meet through a round unless they make a corner (`_lines_corner`).
+    `closed`: the last piece joins the first."""
+    n = len(parts)
+    if closed and n == 1 and parts[0].kind == "curve":
+        fitted = _fit_curve(parts[0].points, tolerance, arcs, degree)
+        if (len(fitted) == 1 and isinstance(fitted[0], BSplineSeg)
+                and not _leaves_along(fitted[0], end_tangent(fitted[0], True), False)):
+            fit = approximate_bspline_directed(parts[0].points, degree, tolerance, closed=True)
+            if fit is not None:
+                return [BSplineSeg(degree=degree, control_points=fit[0], knots=fit[1])]
+        return fitted
+
+    def next_of(k: int) -> Optional[int]:
+        """The piece after `k` across a joint that is no corner."""
+        if parts[k].corner_after or (k == n - 1 and not closed):
+            return None
+        after = (k + 1) % n
+        return after if after != k else None
+
+    previous = {after: k for k in range(n) if (after := next_of(k)) is not None}
+    lines = {k: [p.points[0], p.points[-1]] for k, p in enumerate(parts) if p.kind == "line"}
+
+    def direction(k: int) -> Point:
+        return unit_vector((lines[k][1][0] - lines[k][0][0], lines[k][1][1] - lines[k][0][1]))
+
+    curves: dict = {}
+    for k, part in enumerate(parts):
+        if part.kind != "curve":
+            continue
+        before = previous.get(k) if previous.get(k) in lines else None
+        after = next_of(k) if next_of(k) in lines else None
+        fitted = _fit_curve(part.points, tolerance, arcs, degree)
+        if (before is None and after is None) or (
+                len(fitted) == 1 and (before is None or _leaves_along(fitted[0], direction(before), False))
+                and (after is None or _leaves_along(fitted[0], direction(after), True))):
+            curves[k] = fitted
+            continue
+        if before is not None and after is not None:
+            vertex = _crossing((lines[before][0], direction(before)), (lines[after][0], direction(after)))
+            if vertex is not None and math.dist(lines[before][0], vertex) > math.dist(*lines[before]) / 2:
+                points = parts[before].points + part.points[1:-1] + parts[after].points
+                rounded = _fillet(lines[before][0], vertex, lines[after][1], points, tolerance, arcs)
+                if rounded is not None:
+                    lines[before][1], lines[after][0], piece = rounded
+                    curves[k] = [piece]
+                    continue
+        piece = _directed_curve(part.points, tolerance, arcs, degree,
+                                direction(before) if before is not None else None,
+                                direction(after) if after is not None else None)
+        curves[k] = [piece] if piece is not None else fitted
+
+    rounds: dict = {}
+    for k in lines:
+        after = next_of(k)
+        if (after not in lines or _same_line(lines[k], lines[after])
+                or _lines_corner(parts[k], parts[after], tolerance, corner_turn_deg)):
+            continue
+        vertex = _crossing((lines[k][0], direction(k)), (lines[after][0], direction(after)))
+        if vertex is None:
+            continue
+        points = _covered(parts[k].points, *lines[k]) + _covered(parts[after].points, *lines[after])
+        rounded = _fillet(lines[k][0], vertex, lines[after][1], points, tolerance, arcs)
+        if rounded is not None:
+            lines[k][1], lines[after][0], rounds[k] = rounded
+
     out: List[Primitive] = []
-    for part in parts:
-        if part.kind == "line":
-            if math.dist(part.points[0], part.points[-1]) > 0:
-                out.append(LineSeg(start=part.points[0], end=part.points[-1]))
+    for k in range(n):
+        if k in lines:
+            start, end = lines[k]
+            if math.dist(start, end) > 0:
+                out.append(LineSeg(start=start, end=end))
+            if k in rounds:
+                out.append(rounds[k])
         else:
-            out.extend(_fit_curve(part.points, tolerance, arcs, degree))
+            out.extend(curves[k])
     return out
 
 
@@ -520,7 +754,8 @@ def simplify_points(
     """Primitives (lines, arcs, circles, ellipses, splines) for the sequence of
     points `points`, as a head-to-tail chain, every point within `tolerance` of
     them — except the one sample on each side of a corner that comes back
-    sharp here, where sampling had cut the vertex off.
+    sharp here, where sampling had cut the vertex off. Where the points have no
+    corner, consecutive primitives meet with one direction.
 
     Args:
         points:           ordered points; `closed=True` a contour (the last
@@ -563,7 +798,8 @@ def simplify_points(
         loop = pts[far:] + pts[:far] + [pts[far]]
         parts = _split_stretch(loop, tolerance, scale, corner_turn_deg, arcs)
         parts = _restore_corners(parts, False, tolerance, scale, corner_turn_deg)
-        return _join_seam(_to_primitives(parts, tolerance, arcs, spline_degree), tolerance)
+        return _join_seam(_to_primitives(_without_seam(parts), tolerance, corner_turn_deg, arcs, spline_degree, True),
+                          tolerance)
 
     if closed:
         start = corners[0]
@@ -576,5 +812,6 @@ def simplify_points(
     parts: List[_Part] = []
     for i, j in zip(bounds, bounds[1:]):
         parts.extend(_split_stretch(ordered[i: j + 1], tolerance, scale, corner_turn_deg, arcs))
+        parts[-1].corner_after = True
     parts = _restore_corners(parts, closed, tolerance, scale, corner_turn_deg)
-    return _to_primitives(parts, tolerance, arcs, spline_degree)
+    return _to_primitives(parts, tolerance, corner_turn_deg, arcs, spline_degree, closed)

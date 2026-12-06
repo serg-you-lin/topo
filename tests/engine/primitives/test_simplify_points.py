@@ -172,7 +172,8 @@ class TestFlatTopUnderMotion(unittest.TestCase):
             prims = simplify_points([move_pt(p) for p in self._bump()],
                                     tolerance=0.01, scale=0.5, closed=False, corner_turn_deg=35)
             kinds.add(tuple(type(p).__name__ for p in prims))
-        self.assertEqual(kinds, {("CircleSeg",) + ("LineSeg",) * 6 + ("CircleSeg",)})
+        # the arcs through the facets met the flat top 4° off: a spline leaves along it
+        self.assertEqual(kinds, {("BSplineSeg",) + ("LineSeg",) * 6 + ("BSplineSeg",)})
 
 
 
@@ -253,6 +254,41 @@ class TestPublicName(unittest.TestCase):
         with self.assertWarns(FutureWarning):
             old = topo.experimental.simplify_points(pts, 0.1, 2.0, True, corner_turn_deg=35)
         self.assertEqual(old, topo.geometry.simplify_points(pts, tolerance=0.1, scale=2.0, corner_turn_deg=35))
+
+
+
+def _turns_at_joints(primitives, closed):
+    """Degrees the direction turns at each joint (the closing one too, if `closed`)."""
+    from topo.core.geometry.regions import end_tangent
+    pairs = list(zip(primitives, primitives[1:])) + ([(primitives[-1], primitives[0])] if closed else [])
+    turns = []
+    for a, b in pairs:
+        u, v = end_tangent(a, True), end_tangent(b, False)
+        turns.append(abs(math.degrees(math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1]))))
+    return turns
+
+
+class TestTangentJoints(unittest.TestCase):
+    """where the points have no corner, consecutive primitives meet with one direction."""
+
+    def test_smooth_wave_meets_tangent_everywhere(self):
+        # before, lines, arcs and splines of this wave met up to several degrees off
+        pts = [(x * 0.05, 0.3 * math.sin(x * 0.05 * math.pi)) for x in range(81)]
+        out = simplify_points(pts, tolerance=0.02, scale=0.1, closed=False, corner_turn_deg=35)
+        self.assertGreater(len(out), 1)
+        self.assertLess(max(_turns_at_joints(out, closed=False)), 1e-6)
+        self.assertLessEqual(_max_distance(out, pts), 0.02 + 1e-6)
+        self.assertTrue(_is_chain(out, closed=False))
+
+    def test_closed_contour_without_corners_has_no_seam(self):
+        # a soft trefoil: no corner, no circle, no ellipse; before, one spline met
+        # itself 1.7° off where the ring was opened
+        pts = [((5 + 0.3 * math.cos(3 * a)) * math.cos(a), (5 + 0.3 * math.cos(3 * a)) * math.sin(a))
+               for a in (2 * math.pi * i / 400 for i in range(400))]
+        out = simplify_points(pts, tolerance=0.01, scale=2.0, corner_turn_deg=35)
+        self.assertLess(max(_turns_at_joints(out, closed=True)), 1e-6)
+        self.assertLessEqual(_max_distance(out, pts), 0.01 + 1e-6)
+        self.assertTrue(_is_chain(out, closed=True))
 
 
 if __name__ == "__main__":

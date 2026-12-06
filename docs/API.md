@@ -817,8 +817,11 @@ where the radius is constant, else an ellipse or a hyperbola through its ends, a
 a piece runs the short way between two consecutive points. A corner where the curve turns at least
 `corner_turn_deg` over `scale` (the caller's choice: sparse points cannot tell), or with `None` where no smooth
 curve passes within `tolerance` over `scale` (dense points only, as `heal()`'s refit); it comes back sharp at the
-crossing of its two sides. `arcs=False`: only lines and splines. Consecutive pieces are not yet made to meet
-tangent where the points have no corner.
+crossing of its two sides. `arcs=False`: only lines and splines. Where the points have no corner, consecutive pieces
+meet with one direction: a line keeps its own line (its ends may slide along it), the curve beside it leaves along
+it (an arc tangent to it if one is within `tolerance`, else a spline), two lines meet through a round; a closed
+contour without corners has no seam. Points with a turn sharper than that between two samples (a spike shorter
+than `scale`) stay a polygon there.
 
 ```python
 prims = topo.geometry.simplify_points(traced, tolerance=0.1, scale=2.0, corner_turn_deg=35)
