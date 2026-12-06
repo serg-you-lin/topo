@@ -15,7 +15,9 @@ import ezdxf
 import topo
 import topo_dxf
 from topo import RoleStyle
-from topo_dxf.layers import LAYER_OUTER, TRASH_LAYER, color_for_role
+from topo_dxf.layers import color_for_role, role_to_dxf_layer
+
+LAYER_OUTER, TRASH_LAYER = role_to_dxf_layer("outer"), role_to_dxf_layer("unknown")
 
 
 def _rect_with_hole_and_frame():

@@ -28,13 +28,10 @@ except ImportError as exc:  # pragma: no cover - depends on the environment
 from .loader import load_dxf, document_from_msp
 from .writer import to_dxf
 from .inspect import inspect_dxf, inspect_file
+from . import layers as _layers
 from .layers import (
-    DEFAULT_LAYERS,
     LAYER_ANNOTATION,
-    LAYER_INNER,
-    LAYER_OUTER,
     SKIP_LAYERS,
-    TRASH_LAYER,
     LayerMap,
     role_to_dxf_layer,
 )
@@ -45,12 +42,15 @@ __all__ = [
     "to_dxf",
     "inspect_dxf",
     "inspect_file",
-    "DEFAULT_LAYERS",
     "LAYER_ANNOTATION",
-    "LAYER_INNER",
-    "LAYER_OUTER",
     "SKIP_LAYERS",
-    "TRASH_LAYER",
     "LayerMap",
     "role_to_dxf_layer",
 ]
+
+
+def __getattr__(name):
+    # the deprecated layer names (`layers.py`) warn here too
+    if name in _layers._DEPRECATED:
+        return getattr(_layers, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -15,7 +15,7 @@ The `help` of a message is a suggestion (experimental): judge it before you use 
 Open afterwards
     tutorial/files/doubles_and_crossings.dxf next to
     tutorial_output/05_when_a_file_does_not_add_up/<name>_read.dxf: what became a
-    contour, and what stayed on the Trash layer (loose).
+    contour, and what stayed in loose (layer of role unknown).
 
 Your own file
     set INPUT; INSPECT = True prints the long three-level dump too.

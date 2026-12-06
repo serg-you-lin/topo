@@ -18,7 +18,7 @@ itself; compare them with what you see in the two files.
 
 Open afterwards
     tutorial/files/gaps.dxf, then tutorial_output/06_close_the_gaps/gaps_max_gap_*.dxf.
-    With the default only the whole circle is a contour, the rest is on Trash;
+    With the default only the whole circle is a contour, the rest is in loose;
     with 0.5 the rectangle is the outer and both circles are inside it.
 
 Your own file

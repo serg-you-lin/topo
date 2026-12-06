@@ -9,10 +9,13 @@ rule. The caller chooses the layers with `to_dxf(layers=...)`. The colour is
 not the adapter's: it is topo's palette (`topo.model.role_style`), only
 written here as an ACI index when it has an exact one.
 
-A role the default does not name goes on a layer named after its slug: its
-geometry is not trash and stays distinct. `unknown` goes on `Trash`.
+A role's layer is the role's own name (`outer`, `inner`, `unknown`, `mark`):
+one name for the role in every format. Until 1.3 the default still writes the
+engine's three roles on the names of 1.0 (`OuterContour`, `InnerContour`,
+`Trash`) and `to_dxf` warns of the change.
 """
 
+import warnings
 from typing import Callable, Mapping, Optional, Union
 
 from ezdxf.colors import aci2rgb
@@ -23,24 +26,20 @@ from topo.model import ContourRole, role_str, role_style
 # background, black on a light one) — a colour that exists only in DXF, not a role
 COLOR_ANNOTATION = 7
 
-# Default layer names
-LAYER_OUTER      = "OuterContour"
-LAYER_INNER      = "InnerContour"
 LAYER_ANNOTATION = "Annotation"
-TRASH_LAYER      = "Trash"
+
+# The layers of 1.0 for the engine's roles, still the default until 1.3
+_OLD_LAYERS: dict[str, str] = {
+    ContourRole.OUTER.value:   "OuterContour",
+    ContourRole.INNER.value:   "InnerContour",
+    ContourRole.UNKNOWN.value: "Trash",
+}
 
 # The layers the writer uses for what is not part geometry: whoever re-reads a
 # file already passed through topo (round-trip, re-heal) and does not want them
-# passes them to `load_dxf(skip_layers=SKIP_LAYERS)`; by default everything is read
-SKIP_LAYERS: tuple[str, ...] = (TRASH_LAYER, LAYER_ANNOTATION)
-
-
-# role → default layer
-DEFAULT_LAYERS: dict[str, str] = {
-    ContourRole.OUTER.value:   LAYER_OUTER,
-    ContourRole.INNER.value:   LAYER_INNER,
-    ContourRole.UNKNOWN.value: TRASH_LAYER,
-}
+# passes them to `load_dxf(skip_layers=SKIP_LAYERS)`; by default everything is read.
+# `Trash` for files written before 1.3, `unknown` for those after.
+SKIP_LAYERS: tuple[str, ...] = ("Trash", ContourRole.UNKNOWN.value, LAYER_ANNOTATION)
 
 # A role's layer as the caller gives it: a name, or a function of the written
 # element (a Contour, an element of `cluster.overlay`, a `loose` curve, a Text)
@@ -58,8 +57,8 @@ def role_to_dxf_layer(role, element: object = None, *, layers: Optional[LayerMap
     """
     Name of the DXF layer for `role`. The caller's choice (`layers`, keys
     already normalized to slugs) wins: a name, or the function called with
-    `element`. Otherwise the default: `OuterContour`/`InnerContour`/`Trash`
-    for the engine's roles, the slug itself for every other role.
+    `element`. Otherwise the slug itself; until 1.3 the engine's roles keep
+    the names of 1.0, `OuterContour`/`InnerContour`/`Trash`.
     """
     slug = _slug(role)
     choice = (layers or {}).get(slug)
@@ -67,7 +66,7 @@ def role_to_dxf_layer(role, element: object = None, *, layers: Optional[LayerMap
         return choice(element)
     if choice:
         return choice
-    return DEFAULT_LAYERS.get(slug, slug)
+    return _OLD_LAYERS.get(slug, slug)
 
 
 # RGB → ACI index, only for colours that have an exact index
@@ -88,8 +87,25 @@ def _slug(role) -> str:
 
 # The default layers with their colour — created in every written document
 ALL_LAYERS: dict[str, int] = {
-    LAYER_OUTER:      color_for_role(ContourRole.OUTER),
-    LAYER_INNER:      color_for_role(ContourRole.INNER),
-    LAYER_ANNOTATION: COLOR_ANNOTATION,
-    TRASH_LAYER:      color_for_role(ContourRole.UNKNOWN),
+    _OLD_LAYERS[ContourRole.OUTER.value]:   color_for_role(ContourRole.OUTER),
+    _OLD_LAYERS[ContourRole.INNER.value]:   color_for_role(ContourRole.INNER),
+    LAYER_ANNOTATION:                       COLOR_ANNOTATION,
+    _OLD_LAYERS[ContourRole.UNKNOWN.value]: color_for_role(ContourRole.UNKNOWN),
 }
+
+# name → (value, what replaces it)
+_DEPRECATED = {
+    "LAYER_OUTER": (_OLD_LAYERS[ContourRole.OUTER.value], "role_to_dxf_layer('outer')"),
+    "LAYER_INNER": (_OLD_LAYERS[ContourRole.INNER.value], "role_to_dxf_layer('inner')"),
+    "TRASH_LAYER": (_OLD_LAYERS[ContourRole.UNKNOWN.value], "role_to_dxf_layer('unknown')"),
+    "DEFAULT_LAYERS": (_OLD_LAYERS, "role_to_dxf_layer(role)"),
+}
+
+
+def __getattr__(name):
+    if name in _DEPRECATED:
+        value, instead = _DEPRECATED[name]
+        warnings.warn(f"topo_dxf.{name} is deprecated in 1.1 and removed in 1.3: a role's layer is the role's "
+                      f"own name from 1.3; use {instead}", FutureWarning, stacklevel=2)
+        return dict(value) if isinstance(value, dict) else value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

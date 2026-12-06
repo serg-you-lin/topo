@@ -1546,7 +1546,7 @@ The engine knows only three roles: `unknown`, `outer`, `inner` (any other meanin
 `frame`, `title_block`, `section`, …). It goes through `normalize_role()` — cleaned
 into a slug `[a-z0-9_-]` ≤ 64 chars — and topo preserves it without raising; in
 the output the DXF adapter writes it by default on a layer **named after the slug**,
-grey (`unknown` → `Trash`, red), unless the caller chooses otherwise
+grey (`unknown` red, on `Trash` until 1.3), unless the caller chooses otherwise
 (`topo_dxf.to_dxf(layers=..., role_styles=...)`). `role_str(role)` gives the string value whether the role is a
 constant or a slug.
 
@@ -1797,7 +1797,7 @@ entities from the source; the header says millimetres (`$INSUNITS` 4,
 |---|---|
 | `filter_cluster` | `callable(Cluster) -> bool` — writes only the clusters that pass; `loose` and texts are all written. For one file per part, the part comes from `topo.split` (§3), which has already divided them. |
 | `exclude_types` | set of `dxftype`s to remove from the document (e.g. `{"TEXT"}`). |
-| `include_loose` | `True` (default): the curves of `result.loose` go on the layer of their role (`Trash` for `unknown`). Whoever opens the file must be able to see every entity of the starting drawing. |
+| `include_loose` | `True` (default): the curves of `result.loose` go on the layer of their role (`unknown`; `Trash` until 1.3). Whoever opens the file must be able to see every entity of the starting drawing. |
 | `allow_invalid` | `True` (default): an invalid `result` is written all the same (`loose` and texts), as `to_svg` does. `False` → `ValueError`: for the caller that hands the file to a machine. |
 | `layers` | where each role goes: `{role: "Name"}`, or `{role: function(element) -> name}` to split the entities of a role over several layers by looking at the element written (the `Contour`, the element of `cluster.overlay`, the curve of `loose` or the `Text`). A role you do not name stays at the adapter's default: `OuterContour`, `InnerContour`, `Trash` for `unknown`, the slug for every other role. |
 | `role_styles` | how each role is drawn: `{role: RoleStyle}` (see below). It acts on the layer — everything is written BYLAYER — and on a layer shared by several roles the first one written wins. A role with a style has its layer even without entities. Underneath there is always topo's palette (`DEFAULT_ROLE_STYLES`): the map adds the caller's roles and changes only the fields it gives. |
@@ -1869,12 +1869,16 @@ caller does not pass `layers=`:
 
 | name | value | |
 |---|---|---|
-| `topo_dxf.LAYER_OUTER` | `"OuterContour"` | role `outer` |
-| `topo_dxf.LAYER_INNER` | `"InnerContour"` | role `inner` |
-| `topo_dxf.TRASH_LAYER` | `"Trash"` | role `unknown` |
 | `topo_dxf.LAYER_ANNOTATION` | `"Annotation"` | texts and dimensions without a role |
-| `topo_dxf.DEFAULT_LAYERS` | `{role: layer}` | the three engine roles |
-| `topo_dxf.SKIP_LAYERS` | `("Trash", "Annotation")` | the writer's `loose` and text layers: pass them as `skip_layers` to read a topo file back without them |
+| `topo_dxf.SKIP_LAYERS` | `("Trash", "unknown", "Annotation")` | the writer's layers of `unknown` (`Trash` before 1.3, `unknown` after) and of texts: pass them as `skip_layers` to read a topo file back without them |
+
+A role's layer is the role's own name. Until 1.3 the default keeps the names
+of 1.0 for the engine's roles — `outer` → `OuterContour`, `inner` →
+`InnerContour`, `unknown` → `Trash` — and `to_dxf` raises a `FutureWarning`
+when it writes on them; `layers={"outer": "outer", "inner": "inner",
+"unknown": "unknown"}` switches now and silences it. `LAYER_OUTER`,
+`LAYER_INNER`, `TRASH_LAYER` and `DEFAULT_LAYERS` are deprecated in 1.1 and
+removed in 1.3: `role_to_dxf_layer(role)` gives a role's layer.
 
 ```python
 topo_dxf.role_to_dxf_layer(role, element=None, *, layers: LayerMap = None) -> str

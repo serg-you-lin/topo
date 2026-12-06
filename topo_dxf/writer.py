@@ -11,6 +11,7 @@ through `to_dxf`; the loop is the caller's.
 
 from __future__ import annotations
 
+import warnings
 from typing import Callable, List, Mapping, Optional, Set
 
 import ezdxf
@@ -24,7 +25,7 @@ from .exporter import (
     dxf_pattern, ensure_linetype, write_segments, write_open_segments, write_native_segments,
 )
 from .layers import (
-    COLOR_ANNOTATION, LAYER_ANNOTATION, LayerMap, color_for_role, role_to_dxf_layer,
+    COLOR_ANNOTATION, LAYER_ANNOTATION, LayerMap, _OLD_LAYERS, _slug, color_for_role, role_to_dxf_layer,
 )
 
 
@@ -50,7 +51,7 @@ def to_dxf(
     model), not from the source.
 
     With `include_loose=True` (default) the entities the pipeline did not
-    classify (`result.loose`) are materialized on the `Trash` layer: a CAM
+    classify (`result.loose`) are materialized on the layer of their role: a CAM
     operator must be able to see EVERY entity of the starting drawing, even
     spurious arcs, profile fragments, centerlines. Silently omitting them is
     a regression.
@@ -60,8 +61,10 @@ def to_dxf(
       - `layers` → `{role: "Name"}` or `{role: function(element) -> name}`:
         with a function the entities of a role are split over several layers
         (the element is the Contour, the element of `cluster.overlay`, the
-        curve of `loose` or the Text being written). Default: `OuterContour`,
-        `InnerContour`, `Trash` for `unknown`, the slug for every other role.
+        curve of `loose` or the Text being written). Default: the role's own
+        name; until 1.3 `OuterContour`, `InnerContour`, `Trash` for the
+        engine's three roles, with a `FutureWarning` when something is written
+        on them (pass `layers=` for those roles to choose and silence it).
       - `role_styles` → `{role: RoleStyle}`: color, stroke, thickness.
         It acts on the LAYER, not on the entity: everything written is
         BYLAYER, so it holds for every entity of the role; on a layer shared
@@ -132,6 +135,12 @@ def to_dxf(
 
     if exclude_types:
         _remove_excluded_entities(msp, {t.upper() for t in exclude_types})
+
+    if book.old_names_written:
+        warnings.warn("to_dxf: the default layers 'OuterContour', 'InnerContour', 'Trash' are deprecated in 1.1 "
+                      "and removed in 1.3, when each role goes on a layer of its own name. Pass "
+                      "layers={'outer': 'outer', 'inner': 'inner', 'unknown': 'unknown'} for the new names now, "
+                      "or the old ones to keep them.", FutureWarning, stacklevel=2)
 
     return doc_out
 
@@ -240,15 +249,14 @@ def _emit_rendered(msp, ann, attribs: dict) -> None:
                     width=1.0, attribs=attribs)
 
 
-# --- Loose curves (`result.loose`). On the Trash layer if they have no role; on a layer named after the role if a consumer assigned one. ---
+# --- Loose curves (`result.loose`), each on the layer of its role. ---
 
 def _write_loose(msp, result: Result, book: "_Layers") -> None:
     """Materialize `result.loose`, all of it: in a file per part `topo.split()` has
     already divided them.
 
     Every entity goes on the layer of its role (`book.for_role`): by default
-    `Trash` if the role is `unknown`, a layer named after the slug if a consumer
-    marked it (`frame`, `title_block`, ...)."""
+    the role's own name (`unknown`, `Trash` until 1.3; `frame`, `title_block`, ...)."""
     for curve in result.loose:
         segments = list(getattr(curve, "segments", []) or [])
         if segments:
@@ -346,6 +354,8 @@ class _Layers:
         self.layers = dict(layers or {})
         self.role_styles = dict(role_styles or {})
         self._ready: Set[str] = set()
+        # the engine's roles written on their 1.0 default layer, for the warning
+        self.old_names_written: Set[str] = set()
 
     def setup(self, text_layer: str) -> None:
         """The layers of every document: those of the engine roles and of the texts, then
@@ -366,6 +376,9 @@ class _Layers:
     def for_role(self, role, element: object = None) -> str:
         """The layer of `role` for `element`, created if needed."""
         name = role_to_dxf_layer(role, element, layers=self.layers)
+        slug = _slug(role)
+        if element is not None and slug in _OLD_LAYERS and slug not in self.layers:
+            self.old_names_written.add(slug)
         self.ensure(name, role)
         return name
 

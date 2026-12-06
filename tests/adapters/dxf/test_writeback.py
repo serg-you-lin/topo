@@ -17,6 +17,7 @@ Then run:
 
 import math
 import unittest
+import warnings
 from collections import Counter
 import ezdxf
 
@@ -24,7 +25,9 @@ import ezdxf
 import topo
 import topo_dxf
 from topo_dxf.parser import DxfEntityDispatcher
-from topo_dxf.layers import LAYER_OUTER, LAYER_INNER
+from topo_dxf.layers import role_to_dxf_layer
+
+LAYER_OUTER, LAYER_INNER = role_to_dxf_layer("outer"), role_to_dxf_layer("inner")
 from tests.paths import DATA, drawing
 
 EXAMPLES_DIR = DATA
@@ -118,7 +121,7 @@ class TestWritebackDeduplication(unittest.TestCase):
 
 # --- Trash — lives in the model AND is materialized on the Trash layer of doc_out ---
 
-from topo_dxf.layers import TRASH_LAYER
+TRASH_LAYER = role_to_dxf_layer("unknown")
 
 
 class TestWritebackTrash(unittest.TestCase):
@@ -335,26 +338,45 @@ class TestWritebackTexts(unittest.TestCase):
 
     def test_008_every_layer_read_by_default(self):
         # By default every layer is read; whoever re-reads a topo file skips the
-        # Annotation and Trash layers with `skip_layers=SKIP_LAYERS`, by exact name,
-        # case-insensitive.
-        self.assertEqual(set(topo_dxf.SKIP_LAYERS), {LAYER_ANNOTATION, TRASH_LAYER})
+        # Annotation layer and the layer of `unknown` (`Trash` before 1.3, `unknown`
+        # after) with `skip_layers=SKIP_LAYERS`, by exact name, case-insensitive.
+        self.assertEqual(set(topo_dxf.SKIP_LAYERS), {LAYER_ANNOTATION, "Trash", "unknown"})
         src = ezdxf.new("R2010")
         msp = src.modelspace()
-        for i, layer in enumerate((LAYER_ANNOTATION, TRASH_LAYER.lower(), "Trash_old", "0")):
+        for i, layer in enumerate((LAYER_ANNOTATION, "trash", "UNKNOWN", "Trash_old", "0")):
             msp.add_line((0, 10 * i), (50, 10 * i), dxfattribs={"layer": layer})
         doc = topo_dxf.document_from_msp(msp, skip_layers=topo_dxf.SKIP_LAYERS)
         self.assertEqual(len(doc.edges), 2)
         # nothing vanishes in silence: a warning counts the curves per layer
         skipped = [w for w in doc.warnings if w.code == "dxf-layer-skipped"]
         self.assertEqual(len(skipped), 1)
-        self.assertTrue(skipped[0].message.endswith(": 2"))
-        self.assertEqual(len(skipped[0].notes), 2)
+        self.assertTrue(skipped[0].message.endswith(": 3"))
+        self.assertEqual(len(skipped[0].notes), 3)
         full = topo_dxf.document_from_msp(msp)
-        self.assertEqual(len(full.edges), 4)
+        self.assertEqual(len(full.edges), 5)
         self.assertFalse([w for w in full.warnings if w.code == "dxf-layer-skipped"])
         # a function decides by itself: here part of the name
         skip = lambda name: "trash" in name.lower()
-        self.assertEqual(len(topo_dxf.document_from_msp(msp, skip_layers=skip).edges), 2)
+        self.assertEqual(len(topo_dxf.document_from_msp(msp, skip_layers=skip).edges), 3)
+
+    def test_009_old_default_layers_are_deprecated(self):
+        # Until 1.3 the engine's roles keep the layers of 1.0, with a warning when
+        # something is written on them; `layers=` chooses and silences it.
+        result = topo.heal(topo.load_segments(topo.geometry.rectangle(200, 100))).faces()
+        with self.assertWarnsRegex(FutureWarning, "deprecated in 1.1"):
+            msp = topo_dxf.to_dxf(result).modelspace()
+        self.assertEqual({e.dxf.layer for e in msp}, {"OuterContour"})
+        new = {"outer": "outer", "inner": "inner", "unknown": "unknown"}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", FutureWarning)
+            msp = topo_dxf.to_dxf(result, layers=new).modelspace()
+        self.assertEqual({e.dxf.layer for e in msp}, {"outer"})
+        for name, value in (("LAYER_OUTER", "OuterContour"), ("LAYER_INNER", "InnerContour"),
+                            ("TRASH_LAYER", "Trash")):
+            with self.assertWarnsRegex(FutureWarning, f"{name} is deprecated in 1.1"):
+                self.assertEqual(getattr(topo_dxf, name), value)
+        with self.assertWarnsRegex(FutureWarning, "DEFAULT_LAYERS is deprecated in 1.1"):
+            self.assertEqual(topo_dxf.DEFAULT_LAYERS["unknown"], "Trash")
 
 
 # --- INSERT — exploded by default: a block must not make the geometry vanish ---

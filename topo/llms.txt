@@ -98,7 +98,7 @@ Text: position, text, height, rotation, width_factor, role, cluster_ref, halign,
 - 62-78 (0.9 KB) How to write a call
 - 79-94 (0.6 KB) Golden path
 - 95-154 (29.6 KB) Functions — `topo.<name>`
-- 155-172 (5.4 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
+- 155-172 (5.8 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
   - 173-182 (0.5 KB) Debug/inspect (stdout only, 3 levels in order)
 - 183-219 (9.0 KB) Domain types
 - 220-230 (1.3 KB) Roles — open vocabulary
