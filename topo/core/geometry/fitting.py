@@ -545,7 +545,7 @@ def _fillet(a_start: Point, vertex: Point, b_end: Point, points: List[Point], to
     its ends sliding along the two lines (never past their far ends), the radius
     by least squares on `points`: `(end on a, end on b, arc)` — the cubic of the
     arc without `arcs` — if every point is within `tolerance` of the line,
-    round, line path."""
+    round, line path, and the round is nearer the points than the sharp corner."""
     da = unit_vector((vertex[0] - a_start[0], vertex[1] - a_start[1]))
     db = unit_vector((b_end[0] - vertex[0], b_end[1] - vertex[1]))
     if da is None or db is None:
@@ -599,6 +599,10 @@ def _fillet(a_start: Point, vertex: Point, b_end: Point, points: List[Point], to
     back = valley(squares, sorted(backs + [tightest]))
     if squares(back) == math.inf:
         back = tightest
+    elif squares(back) >= squares(0.0):
+        # the sharp corner is nearer the points than any round: its least-squares
+        # radius shrinks towards 0, a round of no length that no reading can use
+        return None
     ta, tb, center, radius, t0 = round_at(back)
     if arcs:
         return ta, tb, CircleSeg(center=center, radius=radius, start_angle=t0,
@@ -619,7 +623,9 @@ def _directed_curve(points: List[Point], tolerance: float, arcs: bool, degree: i
             return arc
     fit = approximate_bspline_directed(points, degree, tolerance, start_direction=start_direction,
                                        end_direction=end_direction)
-    if fit is None:
+    if fit is None or len(fit[0]) >= len(points):
+        # as in `_fit_curve`: a spline with as many controls as points passes
+        # through them all and is tested nowhere between them
         return None
     return BSplineSeg(degree=degree, control_points=fit[0], knots=fit[1])
 

@@ -172,8 +172,9 @@ class TestFlatTopUnderMotion(unittest.TestCase):
             prims = simplify_points([move_pt(p) for p in self._bump()],
                                     tolerance=0.01, scale=0.5, closed=False, corner_turn_deg=35)
             kinds.add(tuple(type(p).__name__ for p in prims))
-        # the arcs through the facets met the flat top 4° off: a spline leaves along it
-        self.assertEqual(kinds, {("BSplineSeg",) + ("LineSeg",) * 6 + ("BSplineSeg",)})
+        # the arcs through the facets meet the flat top 4° off; a spline leaving along
+        # it would need as many controls as the 6 points, and ran 0.25 off them
+        self.assertEqual(kinds, {("CircleSeg",) + ("LineSeg",) * 6 + ("CircleSeg",)})
 
 
 
@@ -289,6 +290,28 @@ class TestTangentJoints(unittest.TestCase):
         self.assertLess(max(_turns_at_joints(out, closed=True)), 1e-6)
         self.assertLessEqual(_max_distance(out, pts), 0.01 + 1e-6)
         self.assertTrue(_is_chain(out, closed=True))
+
+    def test_a_tangent_spline_on_too_few_points_is_not_made(self):
+        # traced raster: a cubic leaving a line along it through 3 points had one
+        # control point too many; it passed through all three and ran 125 off them
+        pts = [(831.4, -182.3), (832.3, -181.5), (833.3, -181.0), (834.3, -180.7), (835.3, -180.8), (836.3, -181.4),
+               (836.9, -182.4), (837.9, -182.1), (838.0, -181.1), (837.4, -180.1), (837.0, -179.1), (837.5, -178.1)]
+        out = simplify_points(pts, tolerance=0.3, scale=2.0, closed=False, corner_turn_deg=35)
+        grey = LineString(pts)
+        curve = [q for s in out for q in s.discretize(tolerance=1e-4)]
+        self.assertLessEqual(max(grey.distance(SPoint(q)) for q in curve), 0.3 + 1e-9)
+        self.assertLessEqual(_max_distance(out, pts), 0.3 + 1e-9)
+
+    def test_no_round_where_the_sharp_corner_is_nearer_the_points(self):
+        # traced raster: two lines turning less than corner_turn_deg met through a
+        # round of radius 0.01, length 0.004, its least squares shrinking it to 0
+        from topo.core.geometry.measure import segment_length
+        pts = [(377.9, -96.1), (378.9, -96.6), (379.9, -97.2), (380.7, -98.1),
+               (381.3, -99.1), (382.3, -99.9), (383.3, -100.4), (384.0, -101.4)]
+        out = simplify_points(pts, tolerance=0.3, scale=2.0, closed=False, corner_turn_deg=35)
+        self.assertGreater(min(segment_length(s) for s in out), 0.05)
+        self.assertLessEqual(_max_distance(out, pts), 0.3 + 1e-9)
+        self.assertTrue(_is_chain(out, closed=False))
 
 
 if __name__ == "__main__":
