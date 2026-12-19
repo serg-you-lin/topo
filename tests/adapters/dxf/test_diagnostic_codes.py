@@ -21,7 +21,7 @@ from ezdxf.addons import odafc
 from ezdxf.entities import Insert
 
 import topo_dxf
-from topo_dxf import loader
+from topo_dxf import loader, sanitize
 
 
 def _codes(diagnostics) -> list:
@@ -66,6 +66,35 @@ class TestInsertsIgnored(_TmpDir):
         self.assertEqual(len(read.edges), len(doc.edges) + 1)
 
 
+class TestNestedInserts(_TmpDir):
+
+    def test_an_insert_inside_a_block_is_read(self):
+        doc = ezdxf.new("R2010")
+        doc.blocks.new("INNER").add_line((0, 0), (1, 0))
+        outer = doc.blocks.new("OUTER")
+        outer.add_line((0, 1), (1, 1))
+        outer.add_blockref("INNER", (0, 0))
+        doc.modelspace().add_blockref("OUTER", (10, 0))
+        read = topo_dxf.load_dxf(self.save(doc))
+        self.assertEqual(_codes(read.warnings), [])
+        [note] = [n for n in read.notes if n.code == "dxf-inserts-exploded"]
+        self.assertEqual(note.message, "INSERT exploded into the entities of its block: 2")
+        self.assertEqual(sorted((e.segment.start[1], e.segment.start[0]) for e in read.edges),
+                         [(0.0, 10.0), (1.0, 10.0)])
+
+    def test_a_block_nested_in_itself_is_left_out_with_a_warning(self):
+        doc = ezdxf.new("R2010")
+        doc.blocks.new("LOOP").add_line((0, 0), (1, 0))
+        doc.blocks.get("LOOP").add_blockref("LOOP", (0, 5))
+        doc.modelspace().add_blockref("LOOP", (0, 0))
+        sink: list = []
+        sanitize._explode_inserts(doc.modelspace(), sink=sink)
+        self.assertEqual(len(doc.modelspace().query("INSERT")), 1)
+        [warning] = sink
+        self.assertEqual(warning.code, "dxf-explode-failed")
+        self.assertEqual(warning.notes, ("block 'LOOP' nested in itself",))
+
+
 class TestExplodeFailed(_TmpDir):
 
     def test_an_insert_that_does_not_explode_is_counted_with_its_reason(self):
@@ -75,6 +104,7 @@ class TestExplodeFailed(_TmpDir):
         [warning] = [w for w in doc.warnings if w.code == "dxf-explode-failed"]
         self.assertEqual(warning.message, "INSERT that could not be exploded, left out: 1")
         self.assertEqual(warning.notes, ("no block",))
+        self.assertNotIn("dxf-inserts-exploded", _codes(doc.notes))
         self.assertEqual(len(doc.edges), 1)
 
     def test_the_upgrade_of_a_legacy_file_counts_what_it_could_not_explode(self):

@@ -20,7 +20,7 @@ from typing import Callable, Sequence, Union
 import ezdxf
 from ezdxf.addons import odafc
 
-from .sanitize import sanitize, _explode_inserts, _explode_hatches, _explode_fills, _explode_leaders
+from .sanitize import sanitize, _explode_inserts, _explode_nested_inserts, _explode_hatches, _explode_fills, _explode_leaders
 from .adapter import DxfAdapter, _CURVE_TYPES
 from .text_extractor import DxfTextExtractor, bare_dimensions, carries_string, hand_written_dimensions
 from topo.model import Diagnostic, Document, RoleRule
@@ -220,11 +220,8 @@ def _upgrade_to_r2010(doc, sink: list = None, verbose: bool = False, notes: list
     new_msp = new_doc.modelspace()
     old_msp = doc.modelspace()
 
-    for entity in list(old_msp.query('INSERT')):
-        try:
-            entity.explode()
-        except Exception as ex:
-            failed.append(f"INSERT: {ex}")
+    _, not_exploded = _explode_nested_inserts(old_msp)
+    failed += [f"INSERT: {reason}" for reason in not_exploded]
 
     for entity in list(old_msp.query('POLYLINE')):
         try:

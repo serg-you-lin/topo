@@ -100,23 +100,38 @@ def sanitize(msp, flatten_z_flag: bool = True, verbose: bool = False) -> int:
     return 0
 
 def _explode_inserts(msp, sink: list = None) -> int:
-    """Explode all the INSERTs (blocks) in the modelspace into primitive entities.
-    Returns the number of INSERTs exploded.
+    """Explode all the INSERTs (blocks) in the modelspace into primitive entities,
+    the nested ones too. Returns the number of INSERTs exploded.
 
     If `sink` is a list, explosion failures are added to it instead of being printed."""
-    inserts = list(msp.query('INSERT'))
-    if not inserts:
-        return 0
-
-    failed = []
-    for insert in inserts:
-        try:
-            insert.explode()
-        except Exception as ex:
-            failed.append(str(ex))
+    exploded, failed = _explode_nested_inserts(msp)
     _explode_failed(sink, "INSERT", failed)
+    return exploded
 
-    return len(inserts)
+
+def _explode_nested_inserts(msp) -> tuple[int, list[str]]:
+    """Explode every INSERT of the modelspace, round after round: an INSERT inside
+    a block surfaces with the explosion and goes in the next round. Returns the
+    INSERTs exploded and one reason per INSERT left in the modelspace."""
+    # a chain of blocks without a cycle is no deeper than the number of blocks: an
+    # INSERT still there after that many rounds is a block nested in itself
+    rounds = max(len(msp.doc.blocks), 1) if msp.doc is not None else 1
+    exploded, failed, tried = 0, [], set()
+    for _ in range(rounds):
+        inserts = [i for i in msp.query('INSERT') if i.dxf.handle not in tried]
+        if not inserts:
+            break
+        for insert in inserts:
+            tried.add(insert.dxf.handle)
+            try:
+                insert.explode()
+                exploded += 1
+            except Exception as ex:
+                failed.append(str(ex))
+    else:
+        nested = [i for i in msp.query('INSERT') if i.dxf.handle not in tried]
+        failed += [f"block {i.dxf.name!r} nested in itself" for i in nested]
+    return exploded, failed
 
 
 def _explode_hatches(msp, sink: list = None, tolerance: float = FLOAT_NOISE) -> int:

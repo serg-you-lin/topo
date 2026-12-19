@@ -291,9 +291,6 @@ fixed in 1.x. Each was reproduced on the current code.
 
 **Known defects of the DXF reading** — seen once each, not investigated further.
 
-- *An INSERT that fails to explode is counted as exploded.* When the explosion of
-  an INSERT raises, the warning `dxf-explode-failed` is given, and the note
-  `dxf-inserts-exploded` still counts that INSERT among the exploded ones.
 - *An INSERT of a block the file does not define is not reported.* The file's
   entity is no longer in the modelspace when topo looks for INSERTs, so neither
   `dxf-inserts-ignored` (with `explode_inserts=False`) nor any other diagnostic
