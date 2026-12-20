@@ -1,0 +1,13 @@
+{
+  "parent_file": "comportamento_strano.dxf",
+  "part_index": 5,
+  "area_mm2": 1.5,
+  "inners_count": 0,
+  "outer_perimeter_mm": 7.0828,
+  "inner_perimeter_mm": 0,
+  "total_perimeter_mm": 7.0828,
+  "outer_wkt": "POLYGON ((65.77073265055266 186.2361777336921, 65.7707326506 185.236177725, 62.77073262447563 185.7361777293932, 65.77073265055266 186.2361777336921))",
+  "inners_wkt": [],
+  "outer_layer": "OuterContour",
+  "inners_layers": []
+}

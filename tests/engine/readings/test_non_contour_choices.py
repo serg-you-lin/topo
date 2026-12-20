@@ -8,8 +8,9 @@ decision, never to make another test pass.
   A  inner chain (0 passes)           → chord: the piece stays full
   B  bridge (2 passes)                → two pieces, with a warning
   C  on the border for less than half → chord
-  D  sides that overlap               → judged on the planar network, and told in a warning
+  D  sides that overlap               → told in a warning
   E  chain closed on a single node    → never a candidate: today it stays a hole (open in TODO)
+  F  crossings left as drawn          → chords judged on the network the reading walks
 """
 
 import unittest
@@ -117,6 +118,30 @@ class TestE_ClosedChainNeverCandidate(unittest.TestCase):
         self.assertEqual(len(result.clusters), 1)
         self.assertEqual(len(result.clusters[0].inners), 1)
         self.assertEqual(len(result.loose), 0)
+
+
+class TestF_ChordsJudgedOnTheWalkedNetwork(unittest.TestCase):
+    """A rectangle with an exploded dimension on top: the extension lines start at
+    the two upper corners, the dimension line runs from tip to tip and crosses the
+    back side of each arrowhead without a node. Cut at the crossings, the top side
+    is a chord of rectangle + strip; as drawn, the strip does not close. Judged on
+    one and walked on the other, the rectangle was lost; faces() now judges on the
+    network it walks: the rectangle is a piece, the strip is not."""
+
+    SHAPE = (_lines((0, 0), (100, 0), (100, 50), (0, 50), closed=True)
+             + _lines((0, 50), (0, 65)) + _lines((100, 50), (100, 65)) + _lines((0, 60), (100, 60))
+             + _lines((0, 60), (3, 60.5), (3, 59.5), closed=True)
+             + _lines((100, 60), (97, 60.5), (97, 59.5), closed=True))
+
+    def test_faces_keeps_the_rectangle(self):
+        result = _heal(self.SHAPE)
+        self.assertEqual(sorted(round(c.outer.area, 3) for c in result.clusters), [1.5, 1.5, 5000.0])
+        self.assertEqual(len([w for w in result.warnings if w.code == "crossing"]), 1)
+
+    def test_outlines_cuts_and_takes_the_strip(self):
+        result = topo.heal(topo.load_segments(self.SHAPE)).outlines()
+        # rectangle + strip + the halves of the arrowheads above the dimension line
+        self.assertEqual([round(c.outer.area, 3) for c in result.clusters], [6001.5])
 
 
 if __name__ == "__main__":

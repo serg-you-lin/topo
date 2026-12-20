@@ -48,8 +48,8 @@ def read_faces(net: Network) -> Result:
         return result
     labeled, edges = net.set_aside, net.edges
 
-    # the planar network, the non-contours on it, the loops of the bounded faces:
-    # the same network, the same judgment and the same walk as outlines()
+    # the noded network, the non-contours on it, the loops of the bounded faces:
+    # one network for the judgment and the walk, crossings left as drawn
     noded = net._noded
     non_contour = non_contour_pieces(noded, tol)
     excluded = {id(noded.parent_of(p)) for p in noded.pieces if id(p) in non_contour}
