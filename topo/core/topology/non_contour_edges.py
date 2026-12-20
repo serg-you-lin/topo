@@ -23,10 +23,11 @@ for a concave figure as for a convex one, and per component: an input with
 several figures does not mix the shapes. Where the edge comes from in the source
 format is never a criterion.
 
-The outer face is walked on the planar network (`split_at_crossings`, the same
-as outlines()): two sides that cross in the file without a node — a notch with
-flanks overlapping by a tenth — would fool the walk, which would pass over the
-crossing. A chain is on the border if pieces of it are for more than half its
+Edges not yet noded are cut first (`split_at_crossings`). A network already
+noded by a reading is judged as it is, crossings cut or not: a chain is
+excluded only if the loops of that same network can do without it — judged on
+one network and walked on another, a chord can go whose closing face the walk
+never finds, and the figure with it. A chain is on the border if pieces of it are for more than half its
 length. The cuts within `tolerance` are a single contact: a chord arriving at
 the rounded node at the end of a fillet does not open a face of a few hundredths.
 
@@ -45,9 +46,9 @@ class NonContourEdgeDetector:
     def __init__(self, tolerance: float):
         self.tolerance = tolerance
 
-    def detect(self, graph: Graph, edges: list[Edge], planar: bool = False) -> set[int]:
-        """id(edge) of the chains that are not contours. `planar`: the edges are already
-        the planar network of `split_at_crossings` (`outlines()`), not split again."""
+    def detect(self, graph: Graph, edges: list[Edge], already_noded: bool = False) -> set[int]:
+        """id(edge) of the chains that are not contours. `already_noded`: the edges are
+        a reading's noded network (crossings cut or not), judged as they are."""
         branching = set(graph.branching_nodes())
         if not branching:
             return set()
@@ -62,7 +63,7 @@ class NonContourEdgeDetector:
         if not candidates:
             return set()
 
-        noded = (NodedEdges(pieces=list(edges), parent={id(e): e for e in edges}) if planar
+        noded = (NodedEdges(pieces=list(edges), parent={id(e): e for e in edges}) if already_noded
                  else split_at_crossings(edges, self.tolerance))
         plane = build_node_graph(noded.pieces, sliver=GRAPH_EPSILON)
         wanted = {id(e) for e in candidates}
@@ -89,8 +90,9 @@ class NonContourEdgeDetector:
 
 
 def non_contour_pieces(noded: NodedEdges, tolerance: float) -> set:
-    """id of the pieces of the planar network `noded` that do not close a contour,
-    judged on the planar network: the same for every reading."""
+    """id of the pieces of the noded network `noded` that do not close a contour,
+    judged on that network as it is (crossings cut or not): the one the reading
+    walks."""
     graph = build_node_graph(noded.pieces, sliver=GRAPH_EPSILON)
-    return NonContourEdgeDetector(tolerance).detect(graph, noded.pieces, planar=noded.planar)
+    return NonContourEdgeDetector(tolerance).detect(graph, noded.pieces, already_noded=True)
 
