@@ -157,6 +157,8 @@ ALLOWED: frozenset[str] = frozenset({
     # versioni e tag DXF/DWG
     "AC1009", "AC1012", "AC1014", "AC1015", "AC1018", "AC1021", "AC1024",
     "AC1027", "AC1032", "R2000", "R2004", "R2007", "R2010", "R2013", "R2018",
+    # code page di Windows
+    "cp1252",
     # designazioni materiale
     "AISI304", "AISI316", "AISI316L",
     # codici flake8 nei commenti `# noqa: F401`
