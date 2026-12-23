@@ -309,6 +309,11 @@ def _():
 def _():
     a = g.rectangle(10, 10); b = g.rectangle(100, 100, center=(500, 0))
     return g.contour_minus(a, g.rectangle(100, 100)) == [] and len(g.contour_minus(a, b)) == 1
+@claim("cut_and_shift: ring stays ring, bridge at each change of side, shift back raises ValueError")
+def _():
+    kinds = [p.kind for p in g.cut_and_shift(g.circle(5), (0, 0), (1, 0), (0, 2))]
+    return (sorted(kinds) == ["bridge", "bridge", "fixed", "moved"]
+            and raises(ValueError, g.cut_and_shift, g.circle(5), (0, 0), (1, 0), (0, -2)))
 @claim("concentric_groups: two concentric circles one group, smallest first")
 def _():
     gr = g.concentric_groups([g.circle(5), g.circle(8)], tolerance=0.01)

@@ -911,6 +911,40 @@ between the same endpoints).
 
 ---
 
+### `cut_and_shift`
+
+```python
+topo.geometry.cut_and_shift(segments, start, end, shift) -> list[ShiftedPiece]
+```
+
+The chain or ring `segments` (head to tail) cut along the infinite line through
+`start` and `end`: what lies on its left is translated by the vector `shift`, and
+wherever the chain passes from one side to the other a straight bridge joins the
+two. A ring stays a ring, an open chain a chain, in the direction of `segments`;
+the pieces stay primitives of the same type. To translate the other side, swap
+`start` and `end`.
+
+Each `ShiftedPiece` has `segment`, `kind` and `index` (the input primitive it comes
+from; for a bridge, the one it leaves). `kind`: `"fixed"` (behind the line),
+`"moved"` (beyond it, translated), `"bridge"`, `"on_line"` (the whole chain lies on
+the line: left where it was, the caller decides). For the bare chain:
+`[p.segment for p in pieces]`; for a contour pass that to `Contour.from_segments`.
+
+The cut is exact on the line for every primitive. A bridge exists only where the
+chain changes side: a touch is not cut, and a contour resting on the line with one
+side moves, or stays, whole. A side that is the step from one side of the line to
+the other stays. A bridge is never merged with a straight side it continues.
+
+A ring that does not cross itself still does not, and its area grows by the length
+of the line inside it times how far `shift` leads away from the line.
+
+**Mutates** nothing. **Raises** `ValueError` if `shift` does not lead away from the
+line, to its left (the pieces would overlap), if `start` and `end` are the same
+point, if the segments are not head to tail, or if a curve that crosses the line
+cannot be cut exactly (periodic spline, or without knots).
+
+---
+
 ### `dash_line`
 
 ```python

@@ -101,6 +101,8 @@ DATA = {
     'topo.geometry.cut_by': ('segment', 'region'),
     'topo.geometry.contour_minus': ('contour', 'region'),
     'topo.geometry.contour_union': ('contour', 'other'),
+    'topo.geometry.cut_and_shift': ('segments', 'start', 'end', 'shift'),
+    'topo.geometry.ShiftedPiece': ('segment', 'kind', 'index'),
     'topo.geometry.intersections': ('a', 'b'),
     'topo.geometry.Intersection': ('point', 't_a', 't_b', 'kind'),
     'topo.geometry.overlaps': ('a', 'b'),
