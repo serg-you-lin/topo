@@ -141,24 +141,20 @@ class ClothoidSeg(MathSeg):
         s = self.start_param + self._sign() * t
         return self._sign() * (1.0 if self.left else -1.0) * s / (self.a * self.a)
 
-    def discretize(self, *, tolerance: float = DEFAULT_TOLERANCE) -> List[Point]:
-        """|P''| = κ = |s|/a² grows with |s|. Over [s, s + h] the chord is at most
-        h²·(|s| + h)/(8a²) away: the step is the root of h³ + |s|·h² = 8·tol·a²
-        (Newton from above, the cubic is increasing and convex)."""
-        bound = 8 * tolerance * self.a * self.a
-
-        def step_at(s: float) -> float:
-            r = abs(s)
-            h = bound ** (1 / 3) + (bound / r) ** 0.5 if r > 0 else bound ** (1 / 3)
-            for _ in range(60):
-                f = h * h * (h + r) - bound
-                if f <= 0:
-                    break
-                h -= f / (h * (3 * h + 2 * r))
-            return h
-
+    def _parameters(self, tolerance: float) -> List[float]:
+        """The parameters of the polygon, increasing. |P''| = |s|/a² is linear on
+        each side of 0, so the chord's distance is at most that of a cubic from
+        its chord. The marks at equal steps of |s|^(3/2) keep it within
+        `tolerance` when the first cell does, the worst: there it is
+        s³ / (9·sqrt(3)·a²), which fixes the first mark."""
+        first = (9 * math.sqrt(3) * tolerance * self.a * self.a) ** (1 / 3)
         lo, hi = sorted((self.start_param, self.end_param))
-        params = _grid(lo, hi, step_at)
+        return _grid(lo, hi, lambda s: math.copysign((abs(s) / first) ** 1.5, s),
+                     lambda k: math.copysign(first * abs(k) ** (2 / 3), k))
+
+    def discretize(self, *, tolerance: float = DEFAULT_TOLERANCE) -> List[Point]:
+        """Every chord within `tolerance` of the curve, on the grid of the whole spiral."""
+        params = self._parameters(tolerance)
         if self.start_param > self.end_param:
             params.reverse()
         return [self._at(s) for s in params]

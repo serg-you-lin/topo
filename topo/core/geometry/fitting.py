@@ -378,9 +378,14 @@ def _conic_on(spline: BSplineSeg, polygon: float, tolerance: float) -> Tuple[Opt
 
 def _fit_curve(points: List[Point], tolerance: float, arcs: bool, degree: int) -> List[Primitive]:
     """A curved piece: the simplest family within `tolerance` for the ends — arc,
-    ellipse or hyperbola arc (with `arcs`), spline."""
+    ellipse or hyperbola arc (with `arcs`), spline. Points on a line within the
+    noise are that line, before any curve."""
     if len(points) <= degree:
         return [LineSeg(start=a, end=b) for a, b in zip(points, points[1:])]
+    # the noise, not `tolerance`: a flat arc must stay an arc. Points on a line do
+    # not fix a conic: one of any size passes through them
+    if within_chord(points, FLOAT_NOISE) and _chord_in_order(points, FLOAT_NOISE):
+        return [LineSeg(start=points[0], end=points[-1])]
     if arcs and len(points) >= 4:
         arc = _arc_through_ends(points, tolerance)
         if arc is not None:

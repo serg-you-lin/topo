@@ -240,6 +240,38 @@ class TestNoLeapForward(unittest.TestCase):
                 self._assert_near_the_points(prims, points, 0.05)
 
 
+class TestStraightPiece(unittest.TestCase):
+    """the line is the simplest family: points on a line are a line, whatever the
+    split called the piece. It was never tried, and they came back as a spline or
+    as a hyperbola of any size."""
+
+    def test_points_on_a_line_are_a_line(self):
+        from topo.core.geometry.fitting import _fit_curve
+        for angle in (0, 17, 45, 90, 200):
+            c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+            for n in (4, 6, 16, 27):
+                points = [(83.388 + 0.0183 * k * c, 207.061 + 0.0183 * k * s) for k in range(n)]
+                for arcs in (True, False):
+                    with self.subTest(angle=angle, n=n, arcs=arcs):
+                        (line,) = _fit_curve(points, 0.02, arcs, 3)
+                        self.assertIsInstance(line, LineSeg)
+                        self.assertEqual((line.start, line.end), (points[0], points[-1]))
+
+    def test_an_exact_vertical_is_not_a_huge_hyperbola(self):
+        # semi-axis 1.3e11 mm: its polygon, walked from the vertex, never ended
+        from topo.core.geometry.fitting import _fit_curve
+        (line,) = _fit_curve([(83.388, 207.061 - 0.0183 * k) for k in range(16)], 0.02, True, 3)
+        self.assertIsInstance(line, LineSeg)
+
+    def test_a_flat_arc_is_not_a_line(self):
+        # sagitta 0.001 on 0.3 mm: within the tolerance of a line, but curved
+        from topo.core.geometry.fitting import _fit_curve
+        r = 0.15 ** 2 / 2 / 0.001
+        points = [(r * math.sin(a), r - r * math.cos(a)) for a in ((k - 10) * 0.015 / r for k in range(21))]
+        (arc,) = _fit_curve(points, 0.02, True, 3)
+        self.assertNotIsInstance(arc, LineSeg)
+
+
 class TestPublicName(unittest.TestCase):
 
     def test_topo_geometry_has_it_with_the_points_noise_default(self):

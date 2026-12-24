@@ -430,19 +430,20 @@ def _walk(start: float, end: float) -> float:
     return 1.0 if end >= start else -1.0
 
 
-def _grid(lo: float, hi: float, step_at) -> List[float]:
-    """The parameters from `lo` to `hi` (lo < hi): the two exact ends and,
-    between them, the grid points starting at 0 and advancing by `step_at(|s|)`
-    towards each side. A piece falls on the whole curve's grid."""
+def _grid(lo: float, hi: float, index, mark, parts=None) -> List[float]:
+    """The parameters from `lo` to `hi` (lo < hi): the two exact ends and, between
+    them, the grid of the whole curve. `mark(k)` is the grid's k-th parameter,
+    `index` its inverse on the reals, both increasing; `parts(s0, s1)`, if given,
+    says in how many equal parts the cell between two marks is cut. Only the
+    cells the piece touches are visited, so a piece falls on the whole curve's
+    grid and costs its own length, however far from parameter 0."""
     snap = (hi - lo) * FLOAT_NOISE
-    marks = []
-    for sign in (1.0, -1.0):
-        t = 0.0 if sign > 0 else step_at(0.0)
-        while (sign * t < hi) if sign > 0 else (sign * t > lo):
-            if lo + snap < sign * t < hi - snap:
-                marks.append(sign * t)
-            t += step_at(t)
-    return [lo] + sorted(marks) + [hi]
+    inside = []
+    for k in range(math.floor(index(lo)), math.ceil(index(hi))):
+        s0, s1 = mark(k), mark(k + 1)
+        n = parts(s0, s1) if parts is not None else 1
+        inside += [s for s in (s0 + (s1 - s0) * j / n for j in range(n)) if lo + snap < s < hi - snap]
+    return [lo] + inside + [hi]
 
 
 @dataclass
@@ -606,23 +607,30 @@ class HyperbolaSeg(ConicSeg):
         cx, cy = self.center
         return (p, q, r, -2 * p * cx - q * cy, -q * cx - 2 * r * cy, p * cx * cx + q * cx * cy + r * cy * cy - 1)
 
-    def discretize(self, *, tolerance: float = DEFAULT_TOLERANCE) -> List[Point]:
-        """|P''(s)|² = a²·cosh²s + b²·sinh²s grows with |s|: the step from |s| is
-        measured at the far end of the trial step, never past the piece's
-        farthest |s|, so every chord is within `tolerance`."""
+    def _parameters(self, tolerance: float) -> List[float]:
+        """The parameters of the polygon, increasing. |P''(s)|² = a²·cosh²s +
+        b²·sinh²s, so |P''| <= M(1 + cosh s) = 2M·cosh²(s/2), M² = a² + b². With
+        d = sqrt(M / 4tol) a chord of length h is within `tolerance` if
+        h·d·cosh(s/2) <= 1 at its far end; the marks at equal steps of
+        2(d + ½)·sinh(s/2) satisfy it for d >= ½: from one to the next cosh(s/2)
+        grows by less than exp(1 / (2d + 1)) < (d + ½) / d. Below, the curve is so
+        small that a cell spans its vertex: it is cut by its own bound."""
         a = math.hypot(*self.major_axis)
         b = a * self.ratio
+        d = math.sqrt(math.hypot(a, b) / (4 * tolerance))
+        rate = 2 * (d + min(d, 0.5))
+
+        def parts(s0: float, s1: float) -> int:
+            far = max(abs(s0), abs(s1))
+            bend = math.hypot(a * math.cosh(far), b * math.sinh(far))
+            return max(1, math.ceil((s1 - s0) * math.sqrt(bend / (8 * tolerance))))
+
         lo, hi = sorted((self.start_param, self.end_param))
-        last = max(abs(lo), abs(hi))
+        return _grid(lo, hi, lambda s: rate * math.sinh(s / 2), lambda k: 2 * math.asinh(k / rate), parts)
 
-        def speed(s: float) -> float:
-            return math.hypot(a * math.cosh(s), b * math.sinh(s))
-
-        def step_at(s: float) -> float:
-            first = math.sqrt(8 * tolerance / speed(s))
-            return math.sqrt(8 * tolerance / speed(min(s + first, last)))
-
-        params = _grid(lo, hi, step_at)
+    def discretize(self, *, tolerance: float = DEFAULT_TOLERANCE) -> List[Point]:
+        """Every chord within `tolerance` of the curve, on the grid of the whole branch."""
+        params = self._parameters(tolerance)
         if self.start_param > self.end_param:
             params.reverse()
         return [self._point(s) for s in params]
