@@ -12,7 +12,7 @@ contours, and nothing is silently dropped — then tells you their structure:
 which contours close, which lies inside which, what is connected to what. Same
 input, same answer, every run.
 
-![Curves as an input gives them, and the one closed contour heal() reads from them](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.2/docs/img/heal.png)
+![Curves as an input gives them, and the one closed contour heal() reads from them](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.3/docs/img/heal.png)
 
 The result is a clean, lossless model: healed contours, their containment
 hierarchy, the texts that came with the geometry, and an open overlay where your
@@ -126,7 +126,7 @@ returns a `Network`; a reading of it gives a `Result`.
 These are the two readings built so far; others can be composed from the same
 healed network (below).
 
-![faces(): each contour with its depth, solid and void alternating](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.2/docs/img/nesting.png)
+![faces(): each contour with its depth, solid and void alternating](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.3/docs/img/nesting.png)
 
 ```python
 result = topo.heal(doc, max_gap=0.5).outlines()
@@ -149,7 +149,7 @@ consumer's reading.
 A run of short straight pieces comes back from `heal()` as the curve it traces,
 so a shape is read from true curves, not from their pieces:
 
-![A thousand straight pieces read back as one CircleSeg and one EllipseSeg](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.2/docs/img/refit.png)
+![A thousand straight pieces read back as one CircleSeg and one EllipseSeg](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.3/docs/img/refit.png)
 
 ```python
 for cluster in result.clusters:
@@ -216,7 +216,7 @@ Every curve is exact: a segment is the curve itself, with `point_at(t)` and
 as the B-spline it equals (a change of basis, not an approximation); an
 involute, or any curve given as x(t), y(t), as a `FormulaSeg`:
 
-![Line, arc and circle, ellipse, parabola, hyperbola, cubic polynomial, B-spline, clothoid, involute, and any x(t), y(t): each with the class that holds it](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.2/docs/img/primitives.png)
+![Line, arc and circle, ellipse, parabola, hyperbola, cubic polynomial, B-spline, clothoid, involute, and any x(t), y(t): each with the class that holds it](https://raw.githubusercontent.com/serg-you-lin/topo/v1.1.3/docs/img/primitives.png)
 
 ---
 
