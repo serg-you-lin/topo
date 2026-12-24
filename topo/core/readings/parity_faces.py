@@ -119,8 +119,7 @@ def parity_faces(net: Network) -> Result:
         result.errors.append(Diagnostic("no-closed-outer", "nothing closes after the repair", level="error"))
         return result
 
-    clusters, loose = build_hierarchy(curves, label=label,
-                                      is_structural=structural)
+    clusters, loose = build_hierarchy(curves, label=label)
     result.clusters = clusters
     result.loose = loose + loose_curves(labeled)
     assign_cluster_refs(result.loose, clusters, reach)

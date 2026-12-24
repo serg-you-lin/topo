@@ -105,7 +105,7 @@ Text: position, text, height, rotation, width_factor, role, cluster_ref, halign,
   - 231-292 (2.6 KB) Building your own role + palette (external-tool recipe)
 - 293-314 (1.2 KB) Reading by outlines: `outlines()`
   - 315-347 (1.4 KB) Consumer recipe
-- 348-377 (6.8 KB) Hard rules (violate these = broken output)
-- 378-394 (2.9 KB) Experimental — `topo.experimental`, no stability guarantee
-- 395-408 (1.1 KB) Module layout (only if you need to import something not re-exported)
+- 348-378 (7.1 KB) Hard rules (violate these = broken output)
+- 379-395 (2.9 KB) Experimental — `topo.experimental`, no stability guarantee
+- 396-409 (1.1 KB) Module layout (only if you need to import something not re-exported)
 <!-- /gen:sections -->

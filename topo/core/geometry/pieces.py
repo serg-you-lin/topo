@@ -235,9 +235,9 @@ class Chain:
 
     def length(self, u0: float, u1: float, cap: float = math.inf) -> float:
         """Length of the curve from `u0` to `u1` (u0 <= u1, both in [0, 2n] on a
-        closed chain). Past `cap` it stops and returns a value past `cap`: the
-        chord of a stretch is no longer than its arc, so a chord past `cap`
-        needs no integral."""
+        closed chain). Past `cap` it stops and returns a value past `cap`: an
+        inscribed polyline is no longer than its arc, so one past `cap` needs
+        no integral (four sides: where the curve crosses itself the chord is 0)."""
         out, u = 0.0, u0
         while u < u1 and out <= cap:
             k = math.floor(u)
@@ -245,8 +245,11 @@ class Chain:
             s = self.spans[k % self.n]
             h = s.t1 - s.t0
             a, b = s.t0 + (u - k) * h, s.t0 + (end - k) * h
-            chord = math.dist(s.point(a), s.point(b))
-            out += chord if out + chord > cap else s.length(a, b)
+            inscribed = 0.0
+            if cap < math.inf:
+                pts = [s.point(a + (b - a) * i / 4) for i in range(4)] + [s.point(b)]
+                inscribed = sum(map(math.dist, pts, pts[1:]))
+            out += inscribed if out + inscribed > cap else s.length(a, b)
             u = end
         return out
 
@@ -375,8 +378,16 @@ def _times(a: Interval, b: Interval) -> Interval:
     return _span_of(x * y for x in a for y in b)
 
 
+def _plus(a: Interval, b: Interval) -> Interval:
+    return a[0] + b[0], a[1] + b[1]
+
+
 def _minus(a: Interval, b: Interval) -> Interval:
     return a[0] - b[1], a[1] - b[0]
+
+
+def _cross(ax: Interval, ay: Interval, bx: Interval, by: Interval) -> Interval:
+    return _minus(_times(ax, by), _times(ay, bx))
 
 
 def _one_sign(v: Interval) -> bool:
@@ -415,13 +426,30 @@ def _formula_piece(span: Span, derivatives: list, t0: float, t1: float):
     hull = seg._box(t0, t1)
     s0, s1 = sorted((seg.start_param + seg._sign() * t0, seg.start_param + seg._sign() * t1))
     env = {"t": (s0, s1), **{k: (v, v) for k, v in seg.params}}
-    (xa, xb), (ya, yb), xx, yy = (_enclose(tree, env) for tree in derivatives)
+    (xa, xb), (ya, yb), xx, yy = (_enclose(tree, env) for tree in derivatives[:4])
     if not all(map(math.isfinite, (xa, xb, ya, yb) + xx + yy)):
         return hull, None, None, False
-    one_way = _one_sign(_minus(_times((xa, xb), yy), _times((ya, yb), xx)))
+    one_way = _one_sign(_cross((xa, xb), (ya, yb), xx, yy)) or _one_way_centred(derivatives, env, xx, yy)
     corners = [seg._map((x, y), translate=False) for x in (xa, xb) for y in (ya, yb)]
     cone = _cone([(seg._sign() * x, seg._sign() * y) for x, y in corners])
     return _relative(hull, cone, span.at(t0)[1], span.at(t1)[1]) + (one_way,)
+
+
+def _one_way_centred(derivatives: list, env: dict, xx: Interval, yy: Interval) -> bool:
+    """x'y'' − y'x'' keeps one sign, by its value at the middle plus its
+    derivative x'y''' − y'x''' over the piece. Near a cusp it falls as the square
+    of the distance from it, and the plain enclosure is off by the width of the
+    piece: that one alone needs pieces as short as the square, thousands of them."""
+    s0, s1 = env["t"]
+    m = (s0 + s1) / 2
+    away = (s0 - m, s1 - m)
+    middle = {**env, "t": (m, m)}
+    x1, y1, x2, y2 = (_enclose(tree, middle) for tree in derivatives[:4])
+    xxx, yyy = (_enclose(tree, env) for tree in derivatives[4:])
+    if not all(map(math.isfinite, xxx + yyy)):
+        return False
+    x, y = _plus(x1, _times(xx, away)), _plus(y1, _times(yy, away))
+    return _one_sign(_plus(_cross(x1, y1, x2, y2), _times(_cross(x, y, xxx, yyy), away)))
 
 
 def _span_pieces(span: Span) -> List[tuple]:
@@ -464,7 +492,8 @@ def _span_pieces(span: Span) -> List[tuple]:
         derivatives = None
         if isinstance(seg, FormulaSeg):
             first = [_diff(tree) for tree in seg._trees]
-            derivatives = first + [_diff(tree) for tree in first]
+            second = [_diff(tree) for tree in first]
+            derivatives = first + second + [_diff(tree) for tree in second]
 
         def piece(t0, t1):
             if derivatives is None:
