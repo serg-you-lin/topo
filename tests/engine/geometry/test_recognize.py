@@ -1,8 +1,8 @@
 """
 tests/engine/geometry/test_recognize.py
 
-`topo.geometry.recognize`: which line, conic or involute a primitive is, and
-`fit_involute`: the involute nearest a curve. Curves with known
+`topo.geometry.recognize`: which line, conic, involute or clothoid a
+primitive is; `fit_involute`, `fit_clothoid`: the one nearest a curve. Curves with known
 numbers go in as splines and the numbers come back; a curve of no family stays
 unnamed.
 """
@@ -22,7 +22,7 @@ from topo.primitives import (BSplineSeg, CircleSeg, ClothoidSeg, EllipseSeg, For
                              LineSeg, ParabolaSeg)
 from topo.precision import SAME_POINT
 
-recognize, fit_involute = topo.geometry.recognize, topo.geometry.fit_involute
+recognize, fit_involute, fit_clothoid = topo.geometry.recognize, topo.geometry.fit_involute, topo.geometry.fit_clothoid
 
 
 def as_cubic(seg, tolerance=1e-5):
@@ -94,7 +94,7 @@ class TestRecognize(unittest.TestCase):
             self.assertNear(found.segment.focus, curve.focus, 1e-5)
 
     def test_a_curve_of_no_family(self):
-        for curve in (ClothoidSeg((0, 0), 0, 30, 5, 45), FormulaSeg("t", "3*sin(t/8)", 0, 40)):
+        for curve in (FormulaSeg("t", "3*sin(t/8)", 0, 40),):
             self.assertIsNone(recognize(curve))
             self.assertIsNone(recognize(curve.to_bspline()))
         self.assertIsNone(recognize(BSplineSeg(3, [(0, 0), (10, 12), (30, -15), (50, 0)], [0, 0, 0, 0, 1, 1, 1, 1])))
@@ -221,6 +221,82 @@ class TestInvolute(unittest.TestCase):
         for form in (curve, as_cubic(curve)):
             self.assertEqual(recognize(form).family, "involute")
         self.assertNotEqual(recognize(self.stretch()).family, "involute")      # 3 mm: a simpler one is as near
+
+
+class TestClothoid(unittest.TestCase):
+
+    def assertSame(self, found, curve, delta=1e-7):
+        self.assertAlmostEqual(found.segment.a, curve.a, delta=delta)
+        self.assertLess(math.dist(found.segment.origin, curve.origin), delta)
+        for a, b in zip(found.segment.endpoints(), curve.endpoints()):
+            self.assertLess(math.dist(a, b), delta)
+
+    def test_both_hands_both_ways(self):
+        for left in (True, False):
+            curve = ClothoidSeg((100, 50), 2.9, 30, 5, 45, left=left)
+            for form in (curve, curve.reversed()):
+                found = fit_clothoid(form)
+                self.assertSame(found, form)
+                self.assertEqual(found.segment.left, left)
+                self.assertAlmostEqual(found.segment.start_param, form.start_param)
+                self.assertAlmostEqual(found.segment.end_param, form.end_param)
+                self.assertLess(found.deviation, 1e-9)
+
+    def test_across_the_inflection_and_on_the_other_arm(self):
+        self.assertSame(fit_clothoid(ClothoidSeg((100, 50), 1, 30, -20, 40)), ClothoidSeg((100, 50), 1, 30, -20, 40))
+        curve = ClothoidSeg((100, 50), 1, 30, -40, -10)
+        found = fit_clothoid(curve)
+        self.assertSame(found, curve)
+        self.assertAlmostEqual(found.segment.start_param, 40)       # the same stretch, named on the arm s > 0
+
+    def test_random_ones_far_from_the_origin(self):
+        rng = random.Random(3)
+        for _ in range(60):
+            a = rng.uniform(1, 500)
+            start = rng.uniform(-2, 2) * a
+            curve = ClothoidSeg((rng.uniform(-2000, 2000), rng.uniform(-2000, 2000)), rng.uniform(-3, 3), a, start,
+                                start + rng.choice((-1, 1)) * rng.uniform(0.3, 4) * a, left=rng.random() < 0.5)
+            self.assertSame(fit_clothoid(curve), curve, delta=1e-5)
+
+    def test_a_transition_from_a_dxf(self):
+        first, second = topo.geometry.clothoid_corner((0, 0), (1, 0), (0, 1), 10)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "corner.dxf")
+            topo_dxf.to_dxf(topo.Result([], loose=[OpenCurve(role="curve", segments=[first])])).saveas(path)
+            read, = topo_dxf.load_dxf(path).edges
+        self.assertIsInstance(read.segment, BSplineSeg)
+        found = fit_clothoid(read.segment)
+        self.assertLessEqual(found.deviation, SAME_POINT)
+        self.assertAlmostEqual(found.segment.a, first.a, delta=0.01)
+        self.assertAlmostEqual(found.segment.start_param, 0, delta=0.01)
+        self.assertSame(fit_clothoid(second), second)
+
+    def test_in_pieces_and_as_strokes(self):
+        curve = ClothoidSeg((100, 50), 1, 30, 0, 40)
+        self.assertSame(fit_clothoid([ClothoidSeg((100, 50), 1, 30, 0, 17), ClothoidSeg((100, 50), 1, 30, 17, 40)]), curve)
+        points = samples(curve, 60)
+        strokes = fit_clothoid([LineSeg(start=a, end=b) for a, b in zip(points, points[1:])])
+        self.assertAlmostEqual(strokes.segment.a, 30, delta=0.01)
+
+    def test_a_wrong_one_shows(self):
+        for curve in (InvoluteSeg((0, 0), 0, 20, 0.3, 1.5), ParabolaSeg((0, 0), (0, 5), 2, 40)):
+            self.assertGreater(fit_clothoid(curve).deviation, 0.05)
+
+    def test_nothing_to_fit(self):
+        for curve in (LineSeg(start=(0, 0), end=(9, 1)), CircleSeg(center=(1, 2), radius=9),
+                      CircleSeg(center=(12345.6, 2345), radius=9000, start_angle=0, end_angle=0.1)):
+            self.assertIsNone(fit_clothoid(curve), curve)
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            fit_clothoid([])
+        with self.assertRaises(ValueError):
+            fit_clothoid([LineSeg(start=(0, 0), end=(1, 0)), LineSeg(start=(2, 0), end=(3, 1))])
+
+    def test_recognize_tells_the_two_spirals_apart(self):
+        for family, curve in (("clothoid", ClothoidSeg((0, 0), 0, 30, 5, 45)), ("involute", InvoluteSeg((0, 0), 0, 20, 0.3, 1.5))):
+            for form in (curve, as_cubic(curve)):
+                self.assertEqual(recognize(form).family, family)
 
 
 if __name__ == "__main__":

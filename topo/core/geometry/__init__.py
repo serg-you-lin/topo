@@ -24,7 +24,7 @@ Public (below):
     lines.py          also: strokes grouped by line
     fitting.py        points back to primitives: lines, arcs, conics, splines within a tolerance (`simplify_points`)
     knot_removal.py   a spline with fewer control points within a guaranteed deviation (`simplify_spline`)
-    recognize.py      which line, conic or involute a primitive is, with its numbers and the deviation (`recognize`, `fit_involute`)
+    recognize.py      which line, conic, involute or clothoid a primitive is, with its numbers and the deviation (`recognize`, `fit_involute`, `fit_clothoid`)
 
 Building blocks (imported from the submodule, internal):
     measure.py        a segment's reach in a direction, the longest segment, a threshold with its float margin (reach)
@@ -65,7 +65,7 @@ from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
 from .fitting import simplify_points
 from .knot_removal import simplify_spline
-from .recognize import Recognition, fit_involute, recognize
+from .recognize import Recognition, fit_clothoid, fit_involute, recognize
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
     axis_lines, AxisLine,
@@ -87,7 +87,7 @@ __all__ = [
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap",
     "simplify_points", "simplify_spline",
-    "recognize", "fit_involute", "Recognition",
+    "recognize", "fit_involute", "fit_clothoid", "Recognition",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",
 ]

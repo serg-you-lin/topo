@@ -17,6 +17,7 @@ from typing import List, Optional, Sequence, Tuple
 import numpy as np
 
 from ...precision import FLOAT_NOISE, SAME_POINT
+from ..primitives.clothoid import ClothoidSeg
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from ..primitives.involute import InvoluteSeg
 from ..primitives.line import LineSeg
@@ -27,9 +28,9 @@ from .nearest import nearest_on
 from .numeric import golden_min
 
 _NAMES = {LineSeg: "line", CircleSeg: "circle", ParabolaSeg: "parabola", EllipseSeg: "ellipse",
-          HyperbolaSeg: "hyperbola", InvoluteSeg: "involute"}
+          HyperbolaSeg: "hyperbola", InvoluteSeg: "involute", ClothoidSeg: "clothoid"}
 
-_FIT_SAGITTA = SAME_POINT / 10      # mm: the points an involute is fitted on are this close to one another's chord
+_FIT_SAGITTA = SAME_POINT / 10      # mm: the points a spiral is fitted on are this close to one another's chord
 
 
 @dataclass(frozen=True)
@@ -37,7 +38,8 @@ class Recognition:
     """
     The curve a primitive is, within the tolerance asked.
 
-    family:     "line", "circle", "parabola", "ellipse", "hyperbola" or "involute"
+    family:     "line", "circle", "parabola", "ellipse", "hyperbola",
+                "involute" or "clothoid"
     segment:    that curve over the same stretch, in the same direction: its
                 fields are the parameters (`center`, `radius`, `vertex`, `focus`, ...)
     deviation:  the farthest a point of the primitive lies from `segment`, in mm
@@ -49,14 +51,17 @@ class Recognition:
 
 def recognize(segment: MathSeg, *, tolerance: float = SAME_POINT) -> Optional[Recognition]:
     """
-    The line, conic or involute that the primitive `segment` is within `tolerance`, or None.
+    The line, conic, involute or clothoid that the primitive `segment` is within
+    `tolerance`, or None.
 
     The family with the fewest parameters wins: line, circle, parabola, ellipse,
-    hyperbola; the involute of a circle last. One with more always comes at least
-    as near, so the distance alone would never pick the simpler. For the same reason a short stretch of any curve
-    is an arc: it takes a stretch long enough for the families to part by more
-    than `tolerance` (`fit_involute` asks for the involute however short). Every point of each curve is within `tolerance` of the
-    other, and `segment` is walked once.
+    hyperbola; then the nearer of the involute of a circle and the clothoid. One
+    with more always comes at least as near, so the distance alone would never
+    pick the simpler. For the same reason a short stretch of any curve is an arc:
+    it takes a stretch long enough for the families to part by more than
+    `tolerance` (`fit_involute` and `fit_clothoid` ask for theirs however short).
+    Every point of each curve is within `tolerance` of the other, and `segment`
+    is walked once.
 
     Raises `ValueError` if `tolerance` is not a positive finite number.
     """
@@ -97,8 +102,8 @@ def _simplest(segment, tolerance: float):
     hyperbola = _refined(segment, tolerance, _hyperbola_on)
     if hyperbola is not None:
         return hyperbola
-    involute = fit_involute(segment)
-    return involute if involute is not None and involute.deviation <= tolerance else None
+    spirals = [f for f in (fit_involute(segment), fit_clothoid(segment)) if f is not None and f.deviation <= tolerance]
+    return min(spirals, key=lambda f: f.deviation, default=None)
 
 
 def _refined(segment, tolerance: float, fit_on):
@@ -240,13 +245,7 @@ def fit_involute(curve, *, center: Optional[Point] = None) -> Optional[Recogniti
     None if no involute is there to fit: a line, a circle, a curve that turns back
     or passes the cusp. Raises `ValueError` if `curve` is empty or not head to tail.
     """
-    segments = [curve] if isinstance(curve, MathSeg) else list(curve)
-    if not segments:
-        raise ValueError("fit_involute(): no curve")
-    for k, (a, b) in enumerate(zip(segments, segments[1:])):
-        if math.dist(a.endpoints()[1], b.endpoints()[0]) > SAME_POINT:
-            raise ValueError(f"fit_involute(): segments {k} and {k + 1} are not head to tail")
-    points, tangents = _walked_points(segments)
+    points, tangents = _walked_points(_head_to_tail(curve, "fit_involute"))
     if len(points) < 5:
         return None
     # around their middle: large coordinates cancel digits
@@ -273,6 +272,17 @@ def fit_involute(curve, *, center: Optional[Point] = None) -> Optional[Recogniti
     found = InvoluteSeg((float(where[0]), float(where[1])), theta if left else -theta, r,
                         end if inward else start, start if inward else end, left=left)
     return Recognition("involute", found, float(np.abs(offsets).max()))
+
+
+def _head_to_tail(curve, caller: str) -> List:
+    """`curve`, a primitive or a list of them, as a list; an error if it is empty or broken."""
+    segments = [curve] if isinstance(curve, MathSeg) else list(curve)
+    if not segments:
+        raise ValueError(f"{caller}(): no curve")
+    for k, (a, b) in enumerate(zip(segments, segments[1:])):
+        if math.dist(a.endpoints()[1], b.endpoints()[0]) > SAME_POINT:
+            raise ValueError(f"{caller}(): segments {k} and {k + 1} are not head to tail")
+    return segments
 
 
 def _walked_points(segments: Sequence) -> Tuple[np.ndarray, np.ndarray]:
@@ -342,3 +352,119 @@ def _least_squares_involute(p: np.ndarray, c: np.ndarray, r: float, fixed: bool)
         if not total1 < total:
             return c, r, theta, d, touch - theta
         c, r, theta, d, touch, total = c1, r1, theta1, d1, touch1, total1
+
+
+# --- The clothoid ---
+
+_NODES, _WEIGHTS = np.polynomial.legendre.leggauss(8)
+
+
+def fit_clothoid(curve) -> Optional[Recognition]:
+    """
+    The clothoid (Euler spiral) nearest `curve` (a primitive, or a list head to tail:
+    one curve broken in several pieces, or written as strokes), by least squares,
+    whatever its distance: `deviation` says how far the curve strays from it, so
+    whether it is that clothoid is for the caller to judge, with `segment.a` against
+    the one expected. `segment.origin` is where the curvature is zero, and the
+    parameters are arc lengths from there: a transition that leaves a straight line
+    has one of them at 0.
+
+    None if no clothoid is there to fit: a line, a circle, a curve that turns back.
+    Raises `ValueError` if `curve` is empty or not head to tail.
+    """
+    points, tangents = _walked_points(_head_to_tail(curve, "fit_clothoid"))
+    if len(points) < 6:
+        return None
+    walked = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))])
+    half = float(walked[-1]) / 2
+    if half <= SAME_POINT:
+        return None
+    # around their middle and with half length 1: position, heading and curvature there do not
+    # run away when the curve is nearly a circle, as the origin of the spiral does
+    middle = points.mean(axis=0)
+    p = (points - middle) @ np.array([1.0, 1.0j]) / half
+    fitted = _least_squares_clothoid(p, tangents, walked / half - 1)
+    if fitted is None:
+        return None
+    place, (heading, bend, rate), feet = fitted
+    if abs(rate) * half <= FLOAT_NOISE or np.any(np.diff(feet) * half < -SAME_POINT) or not feet[-1] > feet[0]:
+        return None
+
+    left, a = rate > 0, half / math.sqrt(abs(rate))
+    at_middle = bend / rate * half                      # arc length from the origin to the middle
+    start, end = at_middle + half * float(feet[0]), at_middle + half * float(feet[-1])
+    angle = heading - math.copysign(at_middle * at_middle / (2 * a * a), rate)
+    # the spiral is its own half turn about the origin: the arm with s > 0 is the one given
+    back = start + end < 0
+    if back:
+        start, end, at_middle, angle = -start, -end, -at_middle, angle + math.pi
+    angle = math.remainder(angle, 2 * math.pi)
+    x, y = ClothoidSeg((0.0, 0.0), angle, a, 0.0, 1.0, left=left)._at(at_middle)
+    where = place * half
+    found = ClothoidSeg((float(middle[0] + where.real - x), float(middle[1] + where.imag - y)), angle, a, start, end, left=left)
+    # on the segment itself: far from its origin the Fresnel integrals lose digits
+    sign = -1.0 if back else 1.0
+    deviation = max(math.dist(found._at(at_middle + sign * half * float(s)), q) for s, q in zip(feet, points))
+    return Recognition("clothoid", found, deviation)
+
+
+def _least_squares_clothoid(p: np.ndarray, tangents: np.ndarray, s: np.ndarray):
+    """(position, (heading, curvature, its rate), arc length of each foot) at s = 0 of
+    the clothoid nearest the points `p` (complex), found at about `s` along it.
+
+    The heading is a quadratic of the arc length: that is the start, with no guess.
+    Then Gauss-Newton on the distances, until a step no longer lowers the sum of
+    their squares."""
+    turn = np.unwrap(np.arctan2(tangents[:, 1], tangents[:, 0]))
+    shape = np.linalg.lstsq(np.column_stack([np.ones_like(s), s, s * s / 2]), turn, rcond=None)[0]
+    place = complex(np.mean(p - _spiral(shape, s)[0]))
+
+    def feet(place, shape, s):
+        """Feet, offsets to the left, sum of squares: Newton until no foot comes nearer."""
+        best = None
+        while True:
+            at, *_ = _spiral(shape, s)
+            ahead = (p - place - at) * np.exp(-1j * _heading(shape, s))
+            total = float(np.sum(np.abs(ahead) ** 2))
+            if best is not None and not total < best[2]:
+                return best
+            best = (s, ahead.imag, total)
+            slope = 1 - (shape[1] + shape[2] * s) * ahead.imag
+            if np.any(slope <= 0):          # beyond the centre of curvature: no foot there
+                return best
+            s = s + ahead.real / slope
+
+    s, d, total = feet(place, shape, s)
+    while True:
+        _, by_heading, by_bend, by_rate = _spiral(shape, s)
+        normal = 1j * np.exp(1j * _heading(shape, s))
+        rows = np.column_stack([normal.real, normal.imag] + [(v * normal.conj()).real for v in (by_heading, by_bend, by_rate)])
+        step = np.linalg.lstsq(rows, d, rcond=None)[0]
+        place1, shape1 = place + complex(step[0], step[1]), shape + step[2:]
+        if not np.all(np.isfinite(step)):
+            return None
+        s1, d1, total1 = feet(place1, shape1, s)
+        if not total1 < total:
+            return place, tuple(float(v) for v in shape), s
+        place, shape, s, d, total = place1, shape1, s1, d1, total1
+
+
+def _heading(shape, s):
+    return shape[0] + s * (shape[1] + s * shape[2] / 2)
+
+
+def _spiral(shape, s: np.ndarray):
+    """The points (complex) at arc lengths `s` of the clothoid through 0 at s = 0, and
+    their derivatives by heading, curvature and rate: integrals of the unit tangent
+    summed from one arc length to the next."""
+    ends = np.concatenate([[0.0], s])
+    # a stretch turns little: eight nodes reach the last digits
+    half, middle = np.diff(ends)[:, None] / 2, (ends[1:] + ends[:-1])[:, None] / 2
+    u = middle + half * _NODES
+    unit = np.exp(1j * _heading(shape, u)) * half * _WEIGHTS
+
+    def summed(f):
+        return np.cumsum(np.sum(f, axis=1))
+
+    at = summed(unit)
+    return at, 1j * at, summed(1j * u * unit), summed(1j * u * u / 2 * unit)

@@ -855,17 +855,17 @@ deprecated in 1.1 (`FutureWarning`), removed in 1.3.
 topo.geometry.recognize(segment, *, tolerance=SAME_POINT) -> Recognition | None
 ```
 
-**Which line, conic or involute a primitive is**, within `tolerance` (mm); `None` if none. A DXF
+**Which line, conic, involute or clothoid a primitive is**, within `tolerance` (mm); `None` if none. A DXF
 has no parabola and no hyperbola: they come back as splines, and this finds their numbers.
 
 | `Recognition` | |
 |---|---|
-| `family` | `"line"`, `"circle"`, `"parabola"`, `"ellipse"`, `"hyperbola"`, `"involute"` |
+| `family` | `"line"`, `"circle"`, `"parabola"`, `"ellipse"`, `"hyperbola"`, `"involute"`, `"clothoid"` |
 | `segment` | that curve over the same stretch, in the same direction; its fields are the parameters (`vertex`, `focus`, `center`, ...) |
 | `deviation` | the farthest a point of the primitive lies from it, mm |
 
 The family with the fewest parameters wins (line 2, circle 3, parabola 4, ellipse and
-hyperbola 5; the involute of a circle is tried last): one with more always comes at least as near. So a **short stretch of any
+hyperbola 5; the involute of a circle and the clothoid are tried last, the nearer wins): one with more always comes at least as near. So a **short stretch of any
 curve is an arc**: at the default tolerance a parabola with the focus at 5 mm is told
 from an arc from about 3.5 mm of length, a 30 x 15 ellipse from a parabola from about
 12 mm.
@@ -905,6 +905,36 @@ line, a circle, a curve that turns back or passes the cusp.
 ```python
 found = topo.geometry.fit_involute(edge.segment, center=(0, 0))
 right = found and found.deviation < 0.005 and abs(found.segment.base_radius - 18.794) < 0.005
+```
+
+### `fit_clothoid`
+
+```python
+topo.geometry.fit_clothoid(curve) -> Recognition | None
+```
+
+**The clothoid (Euler spiral) nearest `curve`**, by least squares: a primitive, or a
+list head to tail (one curve broken in pieces, or written as strokes). As
+`fit_involute`, it answers whatever the distance: judge `deviation` against your limit
+and `segment.a` against the parameter you expect.
+
+`segment.origin` is the point of zero curvature and the parameters are arc lengths from
+there, so a transition that leaves a straight line has `start_param` or `end_param` at 0.
+At arc length s the radius is `a`² / s. The corner made by `clothoid_corner` is two
+clothoids: ask for each.
+
+On an exact curve the numbers are exact. Measured on strokes with an error of 0.001 in
+the points, transitions from a line to a radius of 10: `a` off by up to 0.25 on a length
+of 2 (`a` 4.5), 0.08 on 4, 0.01 on 15.
+
+**Returns** a `Recognition` with family `"clothoid"` and a `ClothoidSeg`; `None` for a
+line, a circle, a curve that turns back.
+**Mutates** nothing. **Raises** `ValueError` if `curve` is empty or not head to tail.
+
+```python
+found = topo.geometry.fit_clothoid(edge.segment)
+if found and found.deviation < 0.005:
+    print(found.segment.a, found.segment.origin)
 ```
 
 ### `simplify_spline`
