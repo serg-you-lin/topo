@@ -9,8 +9,10 @@ from __future__ import annotations
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, List, Optional
 
+from topo.core.geometry.containment import clashes, containing
 from topo.core.geometry.integrals import ring_area
 from topo.core.geometry.rings import ring_perimeter
+from topo.core.geometry.shapely_polygons import build_polygon, with_polygon
 from topo.model.contour import Contour
 
 
@@ -40,6 +42,50 @@ class Cluster:
         if self.overlay is None:
             return []
         return self.overlay.get(name, [])
+
+    def update_tree(self) -> None:
+        """Write `depth` and `parent` of `outer` and `inners` again from what lies
+        inside what: to be called after changing the contours (one replaced, added,
+        removed, moved to or from another cluster). Roles, contour objects and
+        their order stay the caller's.
+
+        A void of the overlay counts in the depth of what lies in it, as in `area`,
+        and is never a `parent`: that is the closest contour of the cluster.
+        Contours may touch. Raises `ValueError`, touching nothing, if two contours
+        cross or coincide, if an inner is not inside `outer`, or if a contour
+        encloses no area: there is no tree to write."""
+        contours = [self.outer, *self.inners]
+        names = ["outer", *(f"inners[{k}]" for k in range(len(self.inners)))]
+        found = [build_polygon(list(c.segments)) for c in contours]
+        for name, polygon in zip(names, found):
+            if polygon is None:
+                raise ValueError(f"update_tree(): {name} encloses no area")
+        voids = [p for p in (build_polygon(list(v.segments)) for v in self.overlay_voids) if p is not None]
+        names += ["an overlay void"] * len(voids)
+        polygons = found + voids
+
+        order = sorted(range(len(polygons)), key=lambda k: round(polygons[k].area, 6), reverse=True)
+        ordered = [polygons[k] for k in order]
+        inside = containing(ordered)
+        for a, b, how in clashes(ordered, inside):
+            a, b = sorted((order[a], order[b]))
+            only_voids = a >= len(contours)
+            void_and_outer = a == 0 and b >= len(contours)
+            if not only_voids and not void_and_outer:       # neither has a say in the tree
+                raise ValueError(f"update_tree(): {names[a]} and {names[b]} {how}")
+
+        tree = {}
+        for k, around in zip(order, inside):
+            if 0 < k < len(contours):
+                around = [order[j] for j in around]
+                if 0 not in around:
+                    raise ValueError(f"update_tree(): {names[k]} is not inside the outer")
+                tree[k] = len(around), contours[[j for j in around if j < len(contours)][-1]]
+        self.outer.depth, self.outer.parent = 0, None
+        for k, (depth, parent) in tree.items():
+            contours[k].depth, contours[k].parent = depth, parent
+        for contour, polygon in zip(contours, found):
+            with_polygon(contour, polygon)
 
     @property
     def overlay_voids(self) -> list:

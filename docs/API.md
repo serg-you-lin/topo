@@ -1538,6 +1538,7 @@ result.promote([inner_circle, outer_circle], view, "features", item=my_ring)
 | `label` | `str` | label, basis of the file name |
 | `overlay` | `Optional[Overlay]` | a consumer's overlay — `None` until someone has written to it |
 | `features(name)` | method | collection `name` from `overlay` — `[]` if `overlay` is `None` or `name` has not been written |
+| `update_tree()` | method | writes `depth` and `parent` of every contour again, after the caller has changed them (see below) |
 | `summary` | property | **raw** count, always available: `{name}_count: len(items)` for each collection in `overlay` — `{}` if `overlay` is `None` |
 | `overlay_voids` | property | the elements of the overlay with `is_void = True` and the `segments` of a closed loop: voids of the part read by a consumer |
 | `area` | property | outer − overlay voids − inners at odd depth + inners at even depth |
@@ -1548,6 +1549,40 @@ A consumer attaches its detection like this (`topo.Overlay`):
 `cluster.overlay = cluster.overlay or Overlay();
 cluster.overlay.attach("flange_view_hint", [...])`, then reads it with
 `cluster.features("flange_view_hint")`. No name is privileged and there is no contract on the elements, not even at runtime.
+
+#### `Cluster.update_tree`
+
+```python
+cluster.update_tree() -> None
+```
+
+Writes `depth` and `parent` of `outer` and `inners` again from what lies inside
+what. The caller changes the contours as it likes, then calls it once on every
+cluster it has changed:
+
+```python
+cluster.inners.append(new_cut)                                # add
+cluster.inners.remove(ring)                                   # remove: what was in it goes up a level
+cluster.inners[2] = topo.Contour.from_segments(segments, "inner")   # replace
+
+cluster.inners = [window]                                     # an island on its own
+island_cluster = topo.Cluster(island, inners=[hole])
+cluster.update_tree()
+island_cluster.update_tree()
+```
+
+**Mutates** the contours: `depth`, `parent`, and the polygon that
+`topo.to_shapely` gives, built again from the `segments`. Roles, contour objects
+and the order of `inners` stay the caller's; so do the `cluster_ref` indices of a
+`Result` whose `clusters` have changed.
+
+A void of the overlay counts in the depth of what lies in it, as `area` wants,
+and is never a `parent`: an island whose window has gone to the overlay stays at
+depth 2 with the outer as `parent`.
+
+Contours may touch, along a side too. **Raises `ValueError`**, touching nothing,
+if two contours cross or coincide (an inner and an overlay void included), if an
+inner is not inside `outer`, or if a contour encloses no area.
 
 ### `Contour`
 

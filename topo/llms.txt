@@ -83,7 +83,7 @@ topo.to_shapely(item, *, tolerance=None)
 Document: edges, texts, source_path, source_format, warnings, notes
 Network: edges, set_aside, warnings, notes, errors, max_gap, source_file, label, source_format, crossings, free_ends, is_valid, faces(), outlines()
 Result: clusters, source_file, source_format, reading, max_gap, warnings, notes, errors, loose, texts, is_valid, promote(), to_dict()
-Cluster: outer, inners, label, overlay, area, bbox, overlay_voids, summary, features(), to_dict()
+Cluster: outer, inners, label, overlay, area, bbox, overlay_voids, summary, features(), update_tree(), to_dict()
 Contour: role, segments, styles, depth, parent, area, bbox, centroid, to_dict()
 Edge: role, start, end, segment, style
 Text: position, text, height, rotation, width_factor, role, cluster_ref, halign, valign, rendered, measures
@@ -100,7 +100,7 @@ Text: position, text, height, rotation, width_factor, role, cluster_ref, halign,
 - 95-155 (30.2 KB) Functions — `topo.<name>`
 - 156-173 (5.9 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
   - 174-183 (0.5 KB) Debug/inspect (stdout only, 3 levels in order)
-- 184-220 (9.0 KB) Domain types
+- 184-220 (9.4 KB) Domain types
 - 221-231 (1.3 KB) Roles — open vocabulary
   - 232-293 (2.6 KB) Building your own role + palette (external-tool recipe)
 - 294-315 (1.2 KB) Reading by outlines: `outlines()`

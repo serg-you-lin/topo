@@ -101,6 +101,7 @@ topo/
 │   │                 (chords, collinear rows), axis (covered rectangles) — and the
 │   │                 building blocks measure / numeric / points / intersections;
 │   │                 fitting.py: primitives from a sequence of points (simplify_points),
+│   │                 containment.py: which contours lie inside which,
 │   │                 shapely_polygons.py: the shapely polygon of a list of curves
 │   ├── geometry_input.py load_geometry / load_segments — pure geometry, not a
 │   │                 format: an input of topo, not an adapter

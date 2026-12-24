@@ -170,6 +170,19 @@ def _():
     topo.split(r)
     return before == (len(r.loose), [c.cluster_ref for c in r.loose])
 
+# --- update_tree
+@claim("Cluster.update_tree: depth and parent again after an edit; ValueError if two contours cross")
+def _update_tree():
+    c = topo.heal(topo.load_segments([g.rectangle(9, 9), g.rectangle(7, 7), g.rectangle(5, 5)])).faces().clusters[0]
+    island = c.inners.pop()
+    c.inners.insert(0, island)
+    c.inners.append(topo.Contour.from_segments(g.rectangle(6, 6), "inner"))
+    c.update_tree()
+    ok = [i.depth for i in c.inners] == [3, 1, 2] and island.parent is c.inners[2]
+    c.inners.append(topo.Contour.from_segments(g.rectangle(2, 8), "inner"))
+    return ok and raises(ValueError, c.update_tree) and island.depth == 3
+
+
 # --- promote
 @claim("promote: moves curve from loose to overlay; ValueError if not in loose")
 def _():

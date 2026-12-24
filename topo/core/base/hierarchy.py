@@ -8,38 +8,18 @@ the clusters that come out of it, ordered. The loop that becomes a curve is in
 
 from typing import Optional
 
-import numpy as np
-import shapely
-from shapely import STRtree
-
 from ...model.curve import ClosedCurve
 from ...model.cluster import Cluster
 from ...model.contour import Contour
 from ...model.role import ContourRole, is_structural_role
-from ..geometry.shapely_polygons import curve_polygon, polygon_within, with_polygon
+from ..geometry.shapely_polygons import curve_polygon, with_polygon
+from ..geometry.containment import containing
 from ..geometry.measure import FLOAT_NOISE, noise_runs, track_points
 from ..geometry.rings import ring_scale
 from ..geometry.regions import enclosing
 
 
 # --- Containment tree ---
-
-def containing(polygons: list) -> list:
-    """For each polygon the indices of those before it in the list that contain
-    it, in the order of the list: sorted from the largest, the last is the
-    closest around it. A contour may touch the one it lies in."""
-    around = [[] for _ in polygons]
-    inner, outer = STRtree(polygons).query(polygons, predicate="intersects")
-    earlier = outer < inner
-    inner, outer = inner[earlier], outer[earlier]
-    shapes = np.array(polygons, dtype=object)
-    shapely.prepare(shapes)
-    sure = shapely.contains(shapes[outer], shapes[inner])
-    for i, o, inside in zip(inner.tolist(), outer.tolist(), sure.tolist()):
-        if inside or polygon_within(polygons[i], polygons[o]):
-            around[i].append(o)
-    return [sorted(found) for found in around]
-
 
 def sort_clusters(clusters: list) -> list:
     """The clusters from the largest: exact area of the outer, then on equal area the
