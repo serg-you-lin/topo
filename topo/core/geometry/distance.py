@@ -301,7 +301,8 @@ def _foot(B: _Side, cb: int, v: float, X: Point) -> Tuple[float, float]:
     """(v, distance) of the point of chain `cb` nearest `X`, descending from `v`:
     Newton inside the span it is on, a step halved until it lowers the value;
     stopped on the border of the span and pushed out, it goes on in the next
-    one. Stops, as `_descend`, down to the doubles."""
+    one. Stops, as `_descend`, down to the doubles, or after one lap: a descent
+    needs no more, only rounding on a flat distance goes round again."""
     ch = B.chains[cb]
 
     def at(v: float, box: Tuple[float, float]):
@@ -310,7 +311,7 @@ def _foot(B: _Side, cb: int, v: float, X: Point) -> Tuple[float, float]:
         return -(r[0] * Q1[0] + r[1] * Q1[1]), Q1[0] ** 2 + Q1[1] ** 2 - r[0] * Q2[0] - r[1] * Q2[1], \
             (r[0] * r[0] + r[1] * r[1]) / 2
 
-    while True:
+    for _ in range(ch.n + 2):
         k = min(math.floor(v), ch.n - 1)
         box = (float(k), k + 1.0)
         g = at(v, box)[0]
@@ -351,9 +352,12 @@ def _span_foot(at, v: float, box: Tuple[float, float]) -> float:
         if nv == v:
             break
         v = nv
-    # a hair short of the border it heads for: onto it, if no higher than the last bit
+    # a hair short of the border it heads for: onto it, if no higher than the last bit;
+    # a hair by the model too, or the far border of a span closed on itself, the same
+    # point, would do
     end = box[1] if g < 0 else box[0]
-    if end != v and at(end, box)[2] <= f + math.ulp(f):
+    rise = (g + h * (end - v) / 2) * (end - v)
+    if end != v and rise <= math.ulp(f) and at(end, box)[2] <= f + math.ulp(f):
         return end
     return v
 
