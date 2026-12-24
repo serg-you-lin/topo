@@ -13,6 +13,8 @@ from shapely.geometry import Polygon
 
 from ..primitives.mathseg import DEFAULT_TOLERANCE, MathSeg
 
+_SAGITTAS = 2 * DEFAULT_TOLERANCE   # one for each of two discretized curves
+
 
 def build_polygon(
     primitives: List[MathSeg],
@@ -83,3 +85,11 @@ def with_polygon(curve, polygon):
     that, instead of rebuilding from the `segments`. Returns `curve`."""
     curve._polygon = polygon
     return curve
+
+
+def polygon_within(inner, outer) -> bool:
+    """`inner` lies in `outer` but for the discretization: two curves that touch
+    become polygons that overlap by up to a sagitta each."""
+    if inner.intersection(outer).area <= inner.area / 2:
+        return False
+    return outer.buffer(_SAGITTAS).contains(inner)
