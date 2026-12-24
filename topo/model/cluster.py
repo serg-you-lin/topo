@@ -63,14 +63,17 @@ class Cluster:
         for name, polygon in zip(names, found):
             if polygon is None:
                 raise ValueError(f"update_tree(): {name} encloses no area")
-        voids = [p for p in (build_polygon(list(v.segments)) for v in self.overlay_voids) if p is not None]
+        empty = [(v, build_polygon(list(v.segments))) for v in self.overlay_voids]
+        empty = [(v, p) for v, p in empty if p is not None]
+        voids = [p for _, p in empty]
         names += ["an overlay void"] * len(voids)
         polygons = found + voids
+        curves = [list(item.segments) for item in [*contours, *(v for v, _ in empty)]]
 
         order = sorted(range(len(polygons)), key=lambda k: round(polygons[k].area, 6), reverse=True)
         ordered = [polygons[k] for k in order]
         inside = containing(ordered)
-        for a, b in repeated(ordered, inside):
+        for a, b in repeated(ordered, [curves[k] for k in order], inside):
             a, b = sorted((order[a], order[b]))
             if a < len(contours):
                 raise ValueError(f"update_tree(): {names[a]} and {names[b]} are the same contour")

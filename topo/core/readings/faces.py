@@ -93,8 +93,9 @@ def read_faces(net: Network) -> Result:
         result.errors.append(Diagnostic("no-closed-outer", "nothing closes after the repair", level="error"))
         return result
 
-    clusters, loose = build_hierarchy(curves, label=label,
-                                      is_structural=structural)
+    copies: list = []
+    clusters, loose = build_hierarchy(curves, label=label, copies=copies)
+    result.warnings += _repeated_warning(copies)
     result.clusters = clusters
     result.loose = loose + loose_curves(labeled)
     assign_cluster_refs(result.loose, clusters, reach)
@@ -154,6 +155,17 @@ def _no_outer_notes(net, crossings: list) -> list:
     if any(w.code == "self-crossing" for w in net.warnings):
         notes.append("a curve crosses itself and is not cut there (warning self-crossing)")
     return notes
+
+
+def _repeated_warning(copies: list) -> list:
+    """The same contour given twice: one is in the tree, the other in loose."""
+    if not copies:
+        return []
+    return [Diagnostic(
+        "repeated-contour", f"{_plural(len(copies), 'contour', 'contours')} given twice, one kept and the copy in loose",
+        points=[c.segments[0].endpoints()[0] for c in copies],
+        notes=[f"role of the copy: {', '.join(sorted({str(getattr(c.role, 'value', c.role)) for c in copies}))}"],
+        help="remove one of the two from the input")]
 
 
 def _crossing_warnings(points: list) -> list:

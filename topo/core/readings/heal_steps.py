@@ -99,14 +99,18 @@ def may_be_contour(edge: Edge, is_structural: Optional[Callable[[str], bool]] = 
     return edge.role == ContourRole.UNKNOWN or (is_structural or is_structural_role)(edge.role)
 
 
-def build_hierarchy(curves: list, label: str = "",
-                    is_structural: Optional[Callable[[str], bool]] = None
+def build_hierarchy(curves: list, label: str = "", *, copies: Optional[list] = None
                     ) -> Tuple[List[Cluster], list]:
     """Containment tree on the ClosedCurves: every root is a Cluster (outer), the
     descendants its inners with `depth`/`parent`. Returns (cluster, loose):
-    loose is what did not end up in a cluster and is not structural."""
-    builder = HierarchyBuilder(label=label, is_structural=is_structural)
-    return builder.build(curves)
+    loose is every curve that did not end up in a cluster, whatever its role. Of a
+    contour given twice the tree has one: `copies`, if given, receives the others,
+    which are in loose too."""
+    builder = HierarchyBuilder(label=label)
+    built = builder.build(curves)
+    if copies is not None:
+        copies += builder.copies
+    return built
 
 
 def close_contour_jumps(result, tolerance: float) -> None:
