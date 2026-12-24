@@ -89,7 +89,9 @@ def with_polygon(curve, polygon):
 
 def polygon_within(inner, outer) -> bool:
     """`inner` lies in `outer` but for the discretization: two curves that touch
-    become polygons that overlap by up to a sagitta each."""
-    if inner.intersection(outer).area <= inner.area / 2:
-        return False
-    return outer.buffer(_SAGITTAS).contains(inner)
+    become polygons that overlap by up to a sagitta each. Asked with predicates
+    only: shapely's `intersection()` of two polygons sharing a side is now and
+    then the wrong polygon."""
+    core = inner.buffer(-_SAGITTAS)     # its points are too deep to be in the widening of `outer`
+    point = (inner if core.is_empty else core).representative_point()
+    return outer.contains(point) and outer.buffer(_SAGITTAS).contains(inner)
