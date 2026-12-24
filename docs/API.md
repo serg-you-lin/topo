@@ -364,7 +364,7 @@ topo.experimental.face_loops(edges, epsilon=GRAPH_EPSILON) -> list[loop]   # GRA
 topo.experimental.structural_loops(loops, is_structural=None) -> list[loop]
 topo.experimental.loops_to_curves(loops) -> list[ClosedCurve | OpenCurve]
 topo.experimental.loose_curves(edges) -> list[ClosedCurve | OpenCurve]
-topo.experimental.build_hierarchy(features, label="", is_structural=None)
+topo.experimental.build_hierarchy(features, label="", *, copies=None)
     -> tuple[list[Cluster], list]
 ```
 
@@ -393,7 +393,7 @@ a recipe composed by a caller go through the same functions.
 | `structural_loops` | loop → loop | keeps the loops with no edge of a non-structural role. |
 | `loops_to_curves` | loop → `list[ClosedCurve \| OpenCurve]` | one `ClosedCurve` per loop, native geometry; a loop that does not make a contour (zero area, micro-circle) comes back as one `OpenCurve` per edge, never lost. |
 | `loose_curves` | `list[Edge]` → `list[ClosedCurve \| OpenCurve]` | the curves of `loose`, one rule for all: a piece that closes on its own is a `ClosedCurve`, the rest one `OpenCurve` per edge; role intact. |
-| `build_hierarchy` | feature → `(cluster, loose)` | containment tree: each root a `Cluster`, the descendants `inners` with `depth`/`parent`. |
+| `build_hierarchy` | feature → `(cluster, loose)` | containment tree: each root a `Cluster`, the descendants `inners` with `depth`/`parent`; `loose` is every other curve, whatever its role. A contour given twice is in the tree once, the others in `loose` and in the list `copies`, if given. |
 
 None **mutates** the input: they return new lists/objects.
 

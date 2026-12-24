@@ -6,40 +6,20 @@ the clusters that come out of it, ordered. The loop that becomes a curve is in
 `curves.py`.
 """
 
-from typing import Optional
-
-import numpy as np
-import shapely
-from shapely import STRtree
+from typing import Iterable, Optional
 
 from ...model.curve import ClosedCurve
 from ...model.cluster import Cluster
 from ...model.contour import Contour
-from ...model.role import ContourRole, is_structural_role
-from ..geometry.shapely_polygons import curve_polygon, polygon_within, with_polygon
+from ...model.role import ContourRole
+from ..geometry.shapely_polygons import curve_polygon, with_polygon
+from ..geometry.containment import containing, repeated
 from ..geometry.measure import FLOAT_NOISE, noise_runs, track_points
 from ..geometry.rings import ring_scale
 from ..geometry.regions import enclosing
 
 
 # --- Containment tree ---
-
-def containing(polygons: list) -> list:
-    """For each polygon the indices of those before it in the list that contain
-    it, in the order of the list: sorted from the largest, the last is the
-    closest around it. A contour may touch the one it lies in."""
-    around = [[] for _ in polygons]
-    inner, outer = STRtree(polygons).query(polygons, predicate="intersects")
-    earlier = outer < inner
-    inner, outer = inner[earlier], outer[earlier]
-    shapes = np.array(polygons, dtype=object)
-    shapely.prepare(shapes)
-    sure = shapely.contains(shapes[outer], shapes[inner])
-    for i, o, inside in zip(inner.tolist(), outer.tolist(), sure.tolist()):
-        if inside or polygon_within(polygons[i], polygons[o]):
-            around[i].append(o)
-    return [sorted(found) for found in around]
-
 
 def sort_clusters(clusters: list) -> list:
     """The clusters from the largest: exact area of the outer, then on equal area the
@@ -56,13 +36,45 @@ def sort_clusters(clusters: list) -> list:
     return ordered
 
 
-def _build_tree(proxies: list) -> list:
+def _build_tree(proxies: list) -> tuple[list, list]:
+    """(roots, copies): the tree, and the curves left out of it because the same
+    contour is already there (a contour does not lie in itself)."""
     ordered = sorted(proxies, key=lambda p: round(p.area, 6), reverse=True)
+    polygons = [curve_polygon(p) for p in ordered]
+    inside = containing(polygons)
+    copies = _copies(ordered, repeated(polygons, [list(p.segments) for p in ordered], inside), inside)
     nodes = [[proxy, []] for proxy in ordered]
     roots = []
-    for node, around in zip(nodes, containing([curve_polygon(p) for p in ordered])):
+    for k, (node, around) in enumerate(zip(nodes, inside)):
+        if k in copies:
+            continue
+        around = [j for j in around if j not in copies]
         (nodes[around[-1]][1] if around else roots).append(node)
-    return roots
+    return roots, [ordered[k] for k in sorted(copies)]
+
+
+def _copies(ordered: list, pairs: Iterable[tuple], inside: list) -> set:
+    """Of the contours given more than once, all but one. An inner with a role the
+    caller assigned stays before one without; an outer takes the role `outer`
+    whatever it had, so there the one without a role stays and the assigned role
+    is not lost. Between two assigned roles the first in alphabetical order: the
+    order of the input decides nothing."""
+    twins: dict = {}
+    for a, b in pairs:
+        twins.setdefault(a, set()).add(b)
+        twins.setdefault(b, set()).add(a)
+    undecided = (ContourRole.UNKNOWN, ContourRole.OUTER, ContourRole.INNER)
+
+    def rank(k: int) -> tuple:
+        outermost = not set(inside[k]) - twins[k]
+        role = str(getattr(ordered[k].role, "value", ordered[k].role))
+        return (ordered[k].role in undecided) != outermost, role, k
+
+    kept: set = set()
+    for k in sorted(twins, key=rank):
+        if not twins[k] & kept:
+            kept.add(k)
+    return set(twins) - kept
 
 
 # --- Semantic construction ---
@@ -121,21 +133,19 @@ def _collect_inners(
 # ---------------------------------------------------------------------------
 
 class HierarchyBuilder:
-    def __init__(self, label: str, is_structural=None):
-        self.label       = label
-        # Same predicate as split_labeled / structural_loops — injected by the caller
-        # (a consumer's own roles that close a contour) or, by default, only outer/inner
-        # (model.role.is_structural_role).
-        self._is_structural = is_structural or is_structural_role
+    def __init__(self, label: str):
+        self.label = label
 
     def build(self, proxies: list) -> tuple[list[Cluster], list]:
+        """(clusters, loose). `copies` keeps the contours found given twice, in `loose` too."""
         self._classified_proxies: set[int] = set()
+        self.copies: list = []
 
         valid = [p for p in proxies if curve_polygon(p) is not None]
         if not valid:
             return [], self._collect_loose(proxies)
 
-        tree  = _build_tree(valid)
+        tree, self.copies = _build_tree(valid)
         clusters = self._build_parts(tree)
         loose = self._collect_loose(proxies)
 
@@ -172,11 +182,7 @@ class HierarchyBuilder:
         return clusters
 
     def _collect_loose(self, proxies: list) -> list:
-        return [
-            p for p in proxies
-            if id(p) not in self._classified_proxies
-            and not self._is_structural(getattr(p, "role", ContourRole.UNKNOWN))
-        ]
+        return [p for p in proxies if id(p) not in self._classified_proxies]
 
 
 # --- cluster_ref of the loose curves ---
