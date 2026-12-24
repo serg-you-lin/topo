@@ -26,6 +26,7 @@ from ..base.cleanup import (NEAR_FULL_ARC_MISSING, closed_touches, dangling_spli
                             open_near_full_arcs, self_crossings)
 from ..base.merge import near_copies
 from ..base.prepare import normalize, prepare
+from ..geometry.aligned import drawn_steps
 from ..geometry.measure import FLOAT_NOISE, reach
 from ..primitives.mathseg import segment_is_closed
 from ..topology.edge import Edge
@@ -248,6 +249,24 @@ def _near_copy_warning(pairs: list) -> Diagnostic:
         help=f"doc.edges = topo.experimental.merge_near_copies(doc.edges, distance={_ceil_2(offset):g}) "
              f"before heal() keeps the longer of each pair",
         param="distance", value=offset)
+
+
+def drawn_step_warnings(clusters: list, gap: float) -> List[Diagnostic]:
+    """The steps up to `max_gap` in the sides of the contours: closed as drawn, so
+    no gap to close, and which side is right is the caller's to say."""
+    if gap <= 0:
+        return []
+    steps = [step for cluster in clusters for contour in [cluster.outer, *cluster.inners]
+             for step in drawn_steps(contour.segments, contour.styles, reach(gap))]
+    if not steps:
+        return []
+    steps.sort(key=lambda s: s[1])
+    return [Diagnostic(
+        "drawn-step", f"{_plural(len(steps), 'side', 'sides')} drawn in pieces with a step no larger than max_gap, left as drawn",
+        points=[at for at, _ in steps],
+        notes=[f"{_range_text([size for _, size in steps], '.4f')} mm, max_gap {gap:g} mm"],
+        help=f"result = topo.merge_aligned(result, distance={_ceil_2(steps[-1][1]):g}) makes one curve of each",
+        param="distance", value=steps[-1][1])]
 
 
 def _open_arc_warning(arcs: list, gap: float) -> Diagnostic:

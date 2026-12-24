@@ -129,6 +129,7 @@ topo/
 │   │                     as heal(), exposed to decide `edge.role`
 │   │                     BEFORE heal() — works on Document
 │   ├── rotate.py         rotate_*() (experimental)
+│   ├── aligned.py        merge_aligned() — a side drawn in pieces with a small step, one curve on request
 │   ├── split.py          split() — one Result per part, plus what no part contains; no format
 │   └── strips.py         facing_boundaries(), link(), unconnected_regions(), open_boundaries()
 │

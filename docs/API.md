@@ -40,7 +40,7 @@ A function that modifies its argument returns `None`.
 
 1. [Input geometry](#1-input-geometry) — `load_segments`, `load_geometry`, `RoleRule`, `name_rules`, writing an adapter
 2. [Validation](#2-validation) — `validate_document`, `validate_result`
-3. [Processing](#3-processing) — `heal` → `Network` (`faces()` / `outlines()`) and their building blocks (core), experimental `parity_faces` (a third reading), `split`, `anchor_texts` (tools)
+3. [Processing](#3-processing) — `heal` → `Network` (`faces()` / `outlines()`) and their building blocks (core), experimental `parity_faces` (a third reading), `merge_aligned`, `split`, `anchor_texts` (tools)
 4. [Export](#4-export) — `save_json`, `to_json`, `to_shapely`; experimental `to_view_model`, `to_svg`, `save_svg`
 5. [Inspection / debug](#5-inspection--debug) — `inspect_document`, `inspect_result`
 6. [Domain types](#6-domain-types)
@@ -261,7 +261,7 @@ you build a `Result` by other means.
 `heal` repairs the geometry once and returns a `Network`; `faces()` and
 `outlines()` are its two readings (`topo/core/`), one from the inside and one
 from the outside — the caller picks the one that suits the input;
-`split`, `anchor_texts` are optional stages on a
+`merge_aligned`, `split`, `anchor_texts` are optional stages on a
 `Result` (`topo/tools/`, the caller chooses which and in what order). Writing
 in a format belongs to an adapter: `topo_dxf.to_dxf` (§8); `to_svg`/`to_view_model`
 are in §4, experimental. What a contour or a line *means* is
@@ -1102,6 +1102,45 @@ repeating the junction point). A single straight stroke is
 
 ---
 
+
+### `merge_aligned`
+
+```python
+topo.merge_aligned(result: Result, *, distance) -> Result
+```
+
+A new `Result` where a side drawn in pieces, with a step up to `distance` (mm)
+between them, is one curve. It works on the contours of the clusters (`outer`,
+`inners`) and on every primitive, each with its own kind; pieces with different
+styles stay apart.
+
+- The longest piece stays and is carried on over the others. Pieces of equal length
+  give the middle one.
+- The corners beside are recomputed: a side is trimmed or lengthened, a round tangent
+  to the merged side slides along the next side and keeps its radius.
+- Pieces that continue one another are judged together: if one is farther than
+  `distance` from the one that stays, none is touched. A curve written as short
+  strokes and a staircase stay as drawn.
+- A contour that would cross itself, or another contour, stays as drawn.
+
+**Returns** a new `Result`; `notes` gains `curves-merged` (where, how large the
+steps) and `curves-left` (where a row stays as drawn).
+**Mutates** nothing; `loose`, texts and `cluster.overlay` are the same objects, so
+write the overlay after the call.
+**Raises** `ValueError` if `distance` is not positive and finite, `TypeError` if it is
+no number.
+
+No reading calls it: which side of a step is right is the caller's to say. With a
+`max_gap`, both readings warn (`drawn-step`) of the steps up to that size and name
+the `distance` that merges them.
+
+A B-spline is carried on along its last polynomial piece, so two splines are one only
+where the second follows it.
+
+```python
+result = topo.heal(doc, max_gap=0.05).faces()
+result = topo.merge_aligned(result, distance=0.05)
+```
 
 ### `split`
 

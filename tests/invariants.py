@@ -274,10 +274,12 @@ def contour_jumps(result) -> list:
 
 DIAGNOSTIC_CODES = {
     "warning": {"set-aside", "near-copy", "open-arc", "near-gap", "tie", "crossing", "self-crossing", "closed-touch", "repeated-contour",
+                "drawn-step",
                 "zero-length", "self-intersecting", "inner-outside", "not-rotated",
                 "rim-cut", "face-colour"},
     "note": {"merged-lines", "merged-arcs", "welded", "arc-joined", "open-spline", "non-contour",
-             "no-loop", "free-end", "joining-edge", "gap-closed", "ends-joined", "curves-moved", "tied-ends-joined", "arc-bent"},
+             "no-loop", "free-end", "joining-edge", "gap-closed", "ends-joined", "curves-moved", "tied-ends-joined", "arc-bent",
+             "curves-merged", "curves-left"},
     "error": {"empty", "no-closed-outer", "open-contour", "no-area"},
 }
 

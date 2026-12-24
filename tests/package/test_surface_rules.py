@@ -38,6 +38,7 @@ DATA = {
     'topo.validate_result': ('result',),
     'topo.heal': ('doc',),
     'topo.split': ('result',),
+    'topo.merge_aligned': ('result',),
     'topo.anchor_texts': ('result',),
     'topo.to_json': ('result',),
     'topo.save_json': ('result', 'path'),

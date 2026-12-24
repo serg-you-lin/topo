@@ -25,6 +25,7 @@ from ..base.curves import loops_to_curves, loose_curves
 from ..topology.outer_face import face_loops
 from ..topology.non_contour_edges import non_contour_pieces
 from ..base.hierarchy import assign_cluster_refs
+from .network import drawn_step_warnings
 from .heal_steps import find_joining_edges, structural_loops, build_hierarchy, close_contour_jumps
 
 if TYPE_CHECKING:
@@ -110,6 +111,7 @@ def read_faces(net: Network) -> Result:
         return result
 
     close_contour_jumps(result, tol)
+    result.warnings += drawn_step_warnings(clusters, net.max_gap)
     from ...rules.validator import validate_result
     validate_result(result)
     return result

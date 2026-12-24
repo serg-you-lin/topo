@@ -39,7 +39,7 @@ from ..base.hierarchy import assign_cluster_refs, sort_clusters
 from ..base.curves import loose_curves
 from ..topology.non_contour_edges import non_contour_pieces
 from ..topology.touching import touching_groups
-from .network import repair_edges
+from .network import drawn_step_warnings, repair_edges
 from .heal_steps import close_contour_jumps
 
 if TYPE_CHECKING:
@@ -106,6 +106,7 @@ def read_network_outlines(net: Network) -> Result:
                                         level="error"))
         return result
     close_contour_jumps(result, tol)
+    result.warnings += drawn_step_warnings(result.clusters, net.max_gap)
     from ...rules.validator import validate_result
     validate_result(result)
     return result
