@@ -134,16 +134,46 @@ def test_arcs_that_touch_at_any_angle(degrees):
     assert [c.depth for c in inners] == [1, 2, 1]
 
 
+CIRCLE = g.circle(20)
+
+
+@pytest.mark.parametrize("shapes, depths", [
+    ([CIRCLE, g.circle(20, center=(25, 0))], [1, 1]),
+    ([CIRCLE, g.circle(20, center=(0.02, 0))], [1, 1]),
+    ([CIRCLE, g.circle(20, center=(0.0015, 0))], [1, 2]),
+    ([CIRCLE, g.circle(20.0015)], [1, 2]),
+    ([g.rectangle(80, 80), g.circle(20, center=(40, 0))], [1, 1]),
+    ([g.rectangle(120, 120), CIRCLE, g.circle(20, center=(25, 0))], [1, 2, 2]),
+    ([CIRCLE, g.circle(20, center=(25, 0)), g.circle(2, center=(12.5, 0))], [1, 1, 2]),
+], ids=["crossing", "drawn twice 0.02 apart", "drawn twice 0.0015 apart", "concentric 0.0015 apart",
+        "across a window", "crossing in a window", "one in the common part"])
+def test_a_cluster_just_read_keeps_its_tree(shapes, depths):
+    cluster = topo.heal(topo.load_segments([g.rectangle(200, 200), *shapes])).faces().clusters[0]
+    before = [(c.depth, c.parent) for c in cluster.inners]
+    cluster.update_tree()
+    assert sorted(c.depth for c in cluster.inners) == depths
+    assert all(c.depth == d and c.parent is p for c, (d, p) in zip(cluster.inners, before))
+
+
+def test_an_added_contour_that_crosses_is_beside(nested):
+    nested.inners.append(square(20, (60, 0)))
+    nested.update_tree()
+    assert [c.depth for c in nested.inners] == [1, 2, 3, 1]
+
+
+def test_an_overlay_void_across_an_inner_does_not_count(nested):
+    nested.overlay = Overlay()
+    nested.overlay.add("cut", _Void(g.rectangle(20, 20, center=(60, 0))))
+    nested.update_tree()
+    assert [c.depth for c in nested.inners] == [1, 2, 3]
+
+
 @pytest.mark.parametrize("extra, message", [
-    (square(20, (60, 0)), r"inners\[0\] and inners\[3\] cross"),
-    (square(20, (100, 0)), r"outer and inners\[3\] cross"),
+    (square(20, (100, 0)), r"inners\[3\] is not inside the outer"),
     (square(20, (150, 0)), r"inners\[3\] is not inside the outer"),
-    (square(80), r"inners\[1\] and inners\[3\] coincide"),
-    (square(200), r"outer and inners\[3\] coincide"),
-    (contour(g.polygon(
-        [(-90, 90), (90, 90), (90, 80), (1, 80), (1, 58), (-1, 58), (-1, 80), (-90, 80)])),
-     r"inners\[0\] and inners\[3\] cross"),
-], ids=["cross", "cross the outer", "outside", "twice", "the outer twice", "a thin tooth"])
+    (square(80), r"inners\[1\] and inners\[3\] are the same contour"),
+    (square(200), r"outer and inners\[3\] are the same contour"),
+], ids=["across the outer", "outside", "twice", "the outer twice"])
 def test_no_tree_nothing_written(nested, extra, message):
     nested.inners[2].depth = 7
     before = [(c.depth, c.parent) for c in nested.inners]
@@ -156,7 +186,7 @@ def test_no_tree_nothing_written(nested, extra, message):
 def test_an_inner_that_is_also_an_overlay_void(nested):
     nested.overlay = Overlay()
     nested.overlay.add("cut", _Void(nested.inners[2].segments))
-    with pytest.raises(ValueError, match=r"inners\[2\] and an overlay void coincide"):
+    with pytest.raises(ValueError, match=r"inners\[2\] and an overlay void are the same contour"):
         nested.update_tree()
 
 

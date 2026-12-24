@@ -13,7 +13,7 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
-from ..primitives.mathseg import DEFAULT_TOLERANCE
+from ...precision import FLOAT_NOISE
 from .shapely_polygons import polygon_within
 
 
@@ -34,16 +34,12 @@ def containing(polygons: list) -> List[List[int]]:
     return [sorted(found) for found in around]
 
 
-def clashes(polygons: list, around: List[List[int]]) -> Iterator[Tuple[int, int, str]]:
-    """The pairs (earlier, later) that no tree can hold, `around` being what
-    `containing` gives: "cross", each has a part of its own and one in common, or
-    "coincide". An overlap no thicker than the discretization is a touch: each
-    polygon is shrunk by a sagitta, and two that touch no longer meet."""
-    cores = [p.buffer(-DEFAULT_TOLERANCE) for p in polygons]
-    for later, earlier in zip(*STRtree(cores).query(cores, predicate="intersects").tolist()):
-        if earlier >= later:
-            continue
-        if earlier not in around[later]:
-            yield earlier, later, "cross"
-        elif polygon_within(polygons[earlier], polygons[later]):
-            yield earlier, later, "coincide"
+def repeated(polygons: list, around: List[List[int]]) -> Iterator[Tuple[int, int]]:
+    """The pairs (earlier, later) that are one contour given twice, `around` being
+    what `containing` gives. Two contours a reading keeps apart, however near, are
+    not a pair."""
+    for later, found in enumerate(around):
+        for earlier in found:
+            a, b = polygons[earlier], polygons[later]
+            if a.area - b.area <= FLOAT_NOISE * a.length and a.hausdorff_distance(b) <= FLOAT_NOISE:
+                yield earlier, later

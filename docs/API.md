@@ -1580,9 +1580,15 @@ A void of the overlay counts in the depth of what lies in it, as `area` wants,
 and is never a `parent`: an island whose window has gone to the overlay stays at
 depth 2 with the outer as `parent`.
 
-Contours may touch, along a side too. **Raises `ValueError`**, touching nothing,
-if two contours cross or coincide (an inner and an overlay void included), if an
-inner is not inside `outer`, or if a contour encloses no area.
+The rule is the one of `faces()`: on a cluster just read nothing changes.
+Contours may touch, along a side too, and a contour that crosses another is
+beside it, not in it. A crossing made by the edit is not reported: `faces()`
+warns of those in the drawing, `topo.geometry.gap` tells whether two contours meet.
+
+**Raises `ValueError`**, touching nothing, if an inner is not inside `outer`
+(one across its border included), if the same contour is there twice (an inner
+left in `inners` and written as an overlay void too), or if a contour encloses no
+area.
 
 ### `Contour`
 

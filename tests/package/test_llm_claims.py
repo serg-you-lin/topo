@@ -171,7 +171,7 @@ def _():
     return before == (len(r.loose), [c.cluster_ref for c in r.loose])
 
 # --- update_tree
-@claim("Cluster.update_tree: depth and parent again after an edit; ValueError if two contours cross")
+@claim("Cluster.update_tree: depth and parent again after an edit; a crossing contour is beside; ValueError if not inside the outer")
 def _update_tree():
     c = topo.heal(topo.load_segments([g.rectangle(9, 9), g.rectangle(7, 7), g.rectangle(5, 5)])).faces().clusters[0]
     island = c.inners.pop()
@@ -180,6 +180,9 @@ def _update_tree():
     c.update_tree()
     ok = [i.depth for i in c.inners] == [3, 1, 2] and island.parent is c.inners[2]
     c.inners.append(topo.Contour.from_segments(g.rectangle(2, 8), "inner"))
+    c.update_tree()
+    ok = ok and c.inners[3].depth == 1
+    c.inners.append(topo.Contour.from_segments(g.rectangle(2, 10), "inner"))
     return ok and raises(ValueError, c.update_tree) and island.depth == 3
 
 

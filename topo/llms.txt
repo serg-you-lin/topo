@@ -100,7 +100,7 @@ Text: position, text, height, rotation, width_factor, role, cluster_ref, halign,
 - 95-155 (30.2 KB) Functions — `topo.<name>`
 - 156-173 (5.9 KB) Adapters — `topo_dxf.<name>`, `topo_pdf.<name>`
   - 174-183 (0.5 KB) Debug/inspect (stdout only, 3 levels in order)
-- 184-220 (9.4 KB) Domain types
+- 184-220 (9.5 KB) Domain types
 - 221-231 (1.3 KB) Roles — open vocabulary
   - 232-293 (2.6 KB) Building your own role + palette (external-tool recipe)
 - 294-315 (1.2 KB) Reading by outlines: `outlines()`

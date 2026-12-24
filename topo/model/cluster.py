@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import KW_ONLY, dataclass, field
 from typing import Any, List, Optional
 
-from topo.core.geometry.containment import clashes, containing
+from topo.core.geometry.containment import containing, repeated
 from topo.core.geometry.integrals import ring_area
 from topo.core.geometry.rings import ring_perimeter
 from topo.core.geometry.shapely_polygons import build_polygon, with_polygon
@@ -49,11 +49,14 @@ class Cluster:
         removed, moved to or from another cluster). Roles, contour objects and
         their order stay the caller's.
 
-        A void of the overlay counts in the depth of what lies in it, as in `area`,
-        and is never a `parent`: that is the closest contour of the cluster.
-        Contours may touch. Raises `ValueError`, touching nothing, if two contours
-        cross or coincide, if an inner is not inside `outer`, or if a contour
-        encloses no area: there is no tree to write."""
+        The rule is the one of `faces()`: on a cluster just read nothing changes, and
+        a contour that crosses another is beside it, not in it. A void of the overlay
+        counts in the depth of what lies in it, as in `area`, and is never a
+        `parent`: that is the closest contour of the cluster.
+
+        Raises `ValueError`, touching nothing, if an inner is not inside `outer`, if
+        the same contour is there twice (as an overlay void too), or if a contour
+        encloses no area."""
         contours = [self.outer, *self.inners]
         names = ["outer", *(f"inners[{k}]" for k in range(len(self.inners)))]
         found = [build_polygon(list(c.segments)) for c in contours]
@@ -67,23 +70,23 @@ class Cluster:
         order = sorted(range(len(polygons)), key=lambda k: round(polygons[k].area, 6), reverse=True)
         ordered = [polygons[k] for k in order]
         inside = containing(ordered)
-        for a, b, how in clashes(ordered, inside):
+        for a, b in repeated(ordered, inside):
             a, b = sorted((order[a], order[b]))
-            only_voids = a >= len(contours)
-            void_and_outer = a == 0 and b >= len(contours)
-            if not only_voids and not void_and_outer:       # neither has a say in the tree
-                raise ValueError(f"update_tree(): {names[a]} and {names[b]} {how}")
+            if a < len(contours):
+                raise ValueError(f"update_tree(): {names[a]} and {names[b]} are the same contour")
 
-        tree = {}
+        depth, parent = {0: 0}, {}
         for k, around in zip(order, inside):
-            if 0 < k < len(contours):
-                around = [order[j] for j in around]
-                if 0 not in around:
-                    raise ValueError(f"update_tree(): {names[k]} is not inside the outer")
-                tree[k] = len(around), contours[[j for j in around if j < len(contours)][-1]]
+            if k == 0:
+                continue
+            if k < len(contours) and 0 not in (order[j] for j in around):
+                raise ValueError(f"update_tree(): {names[k]} is not inside the outer")
+            closest = order[around[-1]] if around else 0
+            depth[k] = depth[closest] + 1
+            parent[k] = closest if closest < len(contours) else parent[closest]
         self.outer.depth, self.outer.parent = 0, None
-        for k, (depth, parent) in tree.items():
-            contours[k].depth, contours[k].parent = depth, parent
+        for k in range(1, len(contours)):
+            contours[k].depth, contours[k].parent = depth[k], contours[parent[k]]
         for contour, polygon in zip(contours, found):
             with_polygon(contour, polygon)
 
