@@ -855,17 +855,17 @@ deprecated in 1.1 (`FutureWarning`), removed in 1.3.
 topo.geometry.recognize(segment, *, tolerance=SAME_POINT) -> Recognition | None
 ```
 
-**Which line or conic a primitive is**, within `tolerance` (mm); `None` if none. A DXF
+**Which line, conic or involute a primitive is**, within `tolerance` (mm); `None` if none. A DXF
 has no parabola and no hyperbola: they come back as splines, and this finds their numbers.
 
 | `Recognition` | |
 |---|---|
-| `family` | `"line"`, `"circle"`, `"parabola"`, `"ellipse"`, `"hyperbola"` |
+| `family` | `"line"`, `"circle"`, `"parabola"`, `"ellipse"`, `"hyperbola"`, `"involute"` |
 | `segment` | that curve over the same stretch, in the same direction; its fields are the parameters (`vertex`, `focus`, `center`, ...) |
 | `deviation` | the farthest a point of the primitive lies from it, mm |
 
 The family with the fewest parameters wins (line 2, circle 3, parabola 4, ellipse and
-hyperbola 5): one with more always comes at least as near. So a **short stretch of any
+hyperbola 5; the involute of a circle is tried last): one with more always comes at least as near. So a **short stretch of any
 curve is an arc**: at the default tolerance a parabola with the focus at 5 mm is told
 from an arc from about 3.5 mm of length, a 30 x 15 ellipse from a parabola from about
 12 mm.
@@ -879,6 +879,32 @@ It answers for one primitive, not for a chain. It is a question: nothing is repl
 found = topo.geometry.recognize(edge.segment)
 if found and found.family == "parabola":
     print(found.segment.vertex, found.segment.focus, found.deviation)
+```
+
+### `fit_involute`
+
+```python
+topo.geometry.fit_involute(curve, *, center=None) -> Recognition | None
+```
+
+**The involute of a circle nearest `curve`**, by least squares: a primitive, or a list
+head to tail (one curve broken in pieces, or written as strokes). It answers whatever
+the distance, so whether the curve *is* that involute is yours to judge: `deviation`
+against your limit, `segment.base_radius` against the radius you expect. It works on a
+short stretch, where `recognize` answers with a simpler family.
+
+`center`: the centre of the base circle, when known. On a short stretch centre and
+radius trade one for the other. Measured on a stretch of 1.7 to 3.5 mm with a base
+radius of 18.8 and an error of 0.001 in the points: 0.01 to 1.2 mm off in the radius with the
+centre free, under 0.0005 with the centre given. On an exact curve both are exact.
+
+**Returns** a `Recognition` with family `"involute"` and an `InvoluteSeg`; `None` for a
+line, a circle, a curve that turns back or passes the cusp.
+**Mutates** nothing. **Raises** `ValueError` if `curve` is empty or not head to tail.
+
+```python
+found = topo.geometry.fit_involute(edge.segment, center=(0, 0))
+right = found and found.deviation < 0.005 and abs(found.segment.base_radius - 18.794) < 0.005
 ```
 
 ### `simplify_spline`

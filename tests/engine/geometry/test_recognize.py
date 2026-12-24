@@ -1,7 +1,8 @@
 """
 tests/engine/geometry/test_recognize.py
 
-`topo.geometry.recognize`: which line or conic a primitive is. Curves with known
+`topo.geometry.recognize`: which line, conic or involute a primitive is, and
+`fit_involute`: the involute nearest a curve. Curves with known
 numbers go in as splines and the numbers come back; a curve of no family stays
 unnamed.
 """
@@ -21,7 +22,7 @@ from topo.primitives import (BSplineSeg, CircleSeg, ClothoidSeg, EllipseSeg, For
                              LineSeg, ParabolaSeg)
 from topo.precision import SAME_POINT
 
-recognize = topo.geometry.recognize
+recognize, fit_involute = topo.geometry.recognize, topo.geometry.fit_involute
 
 
 def as_cubic(seg, tolerance=1e-5):
@@ -93,7 +94,7 @@ class TestRecognize(unittest.TestCase):
             self.assertNear(found.segment.focus, curve.focus, 1e-5)
 
     def test_a_curve_of_no_family(self):
-        for curve in (ClothoidSeg((0, 0), 0, 30, 5, 45), InvoluteSeg((0, 0), 0, 20, 0.3, 1.5), FormulaSeg("t", "3*sin(t/8)", 0, 40)):
+        for curve in (ClothoidSeg((0, 0), 0, 30, 5, 45), FormulaSeg("t", "3*sin(t/8)", 0, 40)):
             self.assertIsNone(recognize(curve))
             self.assertIsNone(recognize(curve.to_bspline()))
         self.assertIsNone(recognize(BSplineSeg(3, [(0, 0), (10, 12), (30, -15), (50, 0)], [0, 0, 0, 0, 1, 1, 1, 1])))
@@ -132,6 +133,94 @@ class TestRecognize(unittest.TestCase):
         for bad in (0, -1, math.inf, math.nan):
             with self.assertRaises(ValueError):
                 recognize(KNOWN["line"], tolerance=bad)
+
+
+BASE = 20 * math.cos(math.radians(20))      # pitch radius 20, pressure angle 20 degrees
+CENTER = (100.0, 50.0)
+
+
+def unwound(radius, base=BASE):
+    """The parameter at which the involute is `radius` from the centre."""
+    return math.sqrt((radius / base) ** 2 - 1)
+
+
+class TestInvolute(unittest.TestCase):
+
+    def stretch(self, start=19.0, end=22.0, base=BASE, **kw):
+        return InvoluteSeg(CENTER, 2.9, base, unwound(start, base), unwound(end, base), **kw)
+
+    def assertSame(self, found, curve, delta=1e-7):
+        self.assertAlmostEqual(found.segment.base_radius, curve.base_radius, delta=delta)
+        self.assertLess(math.dist(found.segment.center, curve.center), delta)
+        self.assertEqual(found.segment.left, curve.left)
+        for a, b in zip(found.segment.endpoints(), curve.endpoints()):
+            self.assertLess(math.dist(a, b), delta)
+
+    def test_both_hands_both_ways(self):
+        for left in (True, False):
+            curve = self.stretch(left=left)
+            for form in (curve, curve.reversed()):
+                found = fit_involute(form)
+                self.assertSame(found, form)
+                self.assertLess(found.deviation, 1e-9)
+
+    def test_from_the_cusp(self):
+        curve = InvoluteSeg(CENTER, 0.3, BASE, 0, unwound(22))
+        for form in (curve, curve.reversed()):
+            self.assertSame(fit_involute(form), form)
+            self.assertSame(fit_involute(form, center=CENTER), form)
+
+    def test_the_known_centre_holds_the_radius(self):
+        spline = as_cubic(self.stretch(20.5), 1e-3)
+        free, fixed = fit_involute(spline), fit_involute(spline, center=CENTER)
+        self.assertEqual(fixed.segment.center, CENTER)
+        self.assertLess(abs(fixed.segment.base_radius - BASE), 0.0005)
+        self.assertGreater(abs(free.segment.base_radius - BASE), 0.01)
+
+    def test_in_pieces_and_as_strokes(self):
+        curve = self.stretch()
+        s0, s1 = curve.start_param, curve.end_param
+        middle = (s0 + s1) / 2
+        pieces = [InvoluteSeg(CENTER, 2.9, BASE, s0, middle), InvoluteSeg(CENTER, 2.9, BASE, middle, s1)]
+        self.assertSame(fit_involute(pieces), curve)
+        points = samples(curve, 60)
+        strokes = fit_involute([LineSeg(start=a, end=b) for a, b in zip(points, points[1:])], center=CENTER)
+        self.assertAlmostEqual(strokes.segment.base_radius, BASE, delta=0.001)
+
+    def test_a_wrong_one_shows(self):
+        curve = self.stretch()
+        start, middle, end = (curve.point_at(curve.t_range[1] * f) for f in (0, 0.5, 1))
+        arc = topo.geometry.arc_through(start, middle, end)
+        self.assertGreater(fit_involute(arc, center=CENTER).deviation, 0.01)
+        # another pressure angle is a true involute, of another base circle
+        other = fit_involute(self.stretch(20, 22, base=20 * math.cos(math.radians(14.5))), center=CENTER)
+        self.assertLess(other.deviation, 1e-9)
+        self.assertGreater(other.segment.base_radius - BASE, 0.5)
+
+    def test_random_ones_far_from_the_origin(self):
+        rng = random.Random(3)
+        for _ in range(60):
+            start = rng.uniform(0, 1)
+            curve = InvoluteSeg((rng.uniform(-2000, 2000), rng.uniform(-2000, 2000)), rng.uniform(-3, 3), rng.uniform(2, 300),
+                                start, start + rng.uniform(0.2, 2), left=rng.random() < 0.5)
+            self.assertSame(fit_involute(curve), curve, delta=1e-6)
+
+    def test_nothing_to_fit(self):
+        for curve in (LineSeg(start=(0, 0), end=(9, 1)), CircleSeg(center=(1, 2), radius=9), FormulaSeg("t", "3*sin(t/8)", 0, 40),
+                      CircleSeg(center=(1, 2), radius=9, start_angle=0, end_angle=2), InvoluteSeg((0, 0), 0, 20, -0.5, 0.8)):
+            self.assertIsNone(fit_involute(curve), curve)
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            fit_involute([])
+        with self.assertRaises(ValueError):
+            fit_involute([LineSeg(start=(0, 0), end=(1, 0)), LineSeg(start=(2, 0), end=(3, 1))])
+
+    def test_recognize_names_a_long_one(self):
+        curve = InvoluteSeg((0, 0), 0, 20, 0.3, 1.5)
+        for form in (curve, as_cubic(curve)):
+            self.assertEqual(recognize(form).family, "involute")
+        self.assertNotEqual(recognize(self.stretch()).family, "involute")      # 3 mm: a simpler one is as near
 
 
 if __name__ == "__main__":

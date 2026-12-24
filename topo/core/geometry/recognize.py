@@ -12,12 +12,13 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from ...precision import FLOAT_NOISE, SAME_POINT
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
+from ..primitives.involute import InvoluteSeg
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import MathSeg, Point
 from .curve_tests import within_chord, within_conic_through
@@ -26,7 +27,9 @@ from .nearest import nearest_on
 from .numeric import golden_min
 
 _NAMES = {LineSeg: "line", CircleSeg: "circle", ParabolaSeg: "parabola", EllipseSeg: "ellipse",
-          HyperbolaSeg: "hyperbola"}
+          HyperbolaSeg: "hyperbola", InvoluteSeg: "involute"}
+
+_FIT_SAGITTA = SAME_POINT / 10      # mm: the points an involute is fitted on are this close to one another's chord
 
 
 @dataclass(frozen=True)
@@ -34,7 +37,7 @@ class Recognition:
     """
     The curve a primitive is, within the tolerance asked.
 
-    family:     "line", "circle", "parabola", "ellipse" or "hyperbola"
+    family:     "line", "circle", "parabola", "ellipse", "hyperbola" or "involute"
     segment:    that curve over the same stretch, in the same direction: its
                 fields are the parameters (`center`, `radius`, `vertex`, `focus`, ...)
     deviation:  the farthest a point of the primitive lies from `segment`, in mm
@@ -46,13 +49,13 @@ class Recognition:
 
 def recognize(segment: MathSeg, *, tolerance: float = SAME_POINT) -> Optional[Recognition]:
     """
-    The line or conic that the primitive `segment` is within `tolerance`, or None.
+    The line, conic or involute that the primitive `segment` is within `tolerance`, or None.
 
     The family with the fewest parameters wins: line, circle, parabola, ellipse,
-    hyperbola. One with more always comes at least as near, so the distance alone
-    would never pick the simpler. For the same reason a short stretch of any curve
+    hyperbola; the involute of a circle last. One with more always comes at least
+    as near, so the distance alone would never pick the simpler. For the same reason a short stretch of any curve
     is an arc: it takes a stretch long enough for the families to part by more
-    than `tolerance`. Every point of each curve is within `tolerance` of the
+    than `tolerance` (`fit_involute` asks for the involute however short). Every point of each curve is within `tolerance` of the
     other, and `segment` is walked once.
 
     Raises `ValueError` if `tolerance` is not a positive finite number.
@@ -62,6 +65,8 @@ def recognize(segment: MathSeg, *, tolerance: float = SAME_POINT) -> Optional[Re
     found = _simplest(segment, tolerance)
     if found is None:
         return None
+    if isinstance(found, Recognition):
+        return found
     points = segment.discretize(tolerance=tolerance / 10)
     deviation = max(math.dist(p, nearest_on(found, p)[1]) for p in points)
     return Recognition(_NAMES[type(found)], found, deviation)
@@ -89,7 +94,11 @@ def _simplest(segment, tolerance: float):
         return segment
     if conic is not None:
         return conic
-    return _refined(segment, tolerance, _hyperbola_on)
+    hyperbola = _refined(segment, tolerance, _hyperbola_on)
+    if hyperbola is not None:
+        return hyperbola
+    involute = fit_involute(segment)
+    return involute if involute is not None and involute.deviation <= tolerance else None
 
 
 def _refined(segment, tolerance: float, fit_on):
@@ -212,3 +221,124 @@ def _parabola_near(points: List[Point]) -> Optional[ParabolaSeg]:
 
     h0, v0 = -b / (2 * a), c - b * b / (4 * a)
     return ParabolaSeg(back(h0, v0), back(h0, v0 + 1 / (4 * a)), 0.0, 1.0)
+
+
+# --- The involute of a circle ---
+
+def fit_involute(curve, *, center: Optional[Point] = None) -> Optional[Recognition]:
+    """
+    The involute of a circle nearest `curve` (a primitive, or a list head to tail: one
+    curve broken in several pieces, or written as strokes), by least squares, whatever its distance: `deviation`
+    says how far the curve strays from it, so whether it is that involute is for the
+    caller to judge, with `segment.base_radius` against the one expected.
+
+    `center`: the centre of the base circle when it is known. On a short stretch it
+    is worth giving: centre and radius trade one for the other, and an error of a
+    thousandth in the curve becomes tenths in both; with the centre fixed it stays a
+    thousandth in the radius.
+
+    None if no involute is there to fit: a line, a circle, a curve that turns back
+    or passes the cusp. Raises `ValueError` if `curve` is empty or not head to tail.
+    """
+    segments = [curve] if isinstance(curve, MathSeg) else list(curve)
+    if not segments:
+        raise ValueError("fit_involute(): no curve")
+    for k, (a, b) in enumerate(zip(segments, segments[1:])):
+        if math.dist(a.endpoints()[1], b.endpoints()[0]) > SAME_POINT:
+            raise ValueError(f"fit_involute(): segments {k} and {k + 1} are not head to tail")
+    points, tangents = _walked_points(segments)
+    if len(points) < 5:
+        return None
+    # around their middle: large coordinates cancel digits
+    origin = points.mean(axis=0)
+    p, fixed = points - origin, None if center is None else np.asarray(center, dtype=np.float64) - origin
+    first = _base_circle(p, tangents, fixed)
+    if first is None:
+        return None
+    c, r = first
+    inward = r < 0                  # walked towards the base circle
+    if inward:
+        p, tangents, r = p[::-1], -tangents[::-1], -r
+    q = p - c
+    left = float(np.sum(tangents[:, 0] * q[:, 1] - tangents[:, 1] * q[:, 0])) < 0
+    flip = np.array([1.0, 1.0 if left else -1.0])
+    fitted = _least_squares_involute(p * flip, c * flip, r, fixed is not None)
+    if fitted is None:
+        return None
+    c, r, theta, offsets, params = fitted
+    if params[0] < -FLOAT_NOISE or np.any(np.diff(params) * r < -SAME_POINT) or not params[-1] > params[0]:
+        return None
+    start, end = max(float(params[0]), 0.0), float(params[-1])
+    where = c * flip + origin
+    found = InvoluteSeg((float(where[0]), float(where[1])), theta if left else -theta, r,
+                        end if inward else start, start if inward else end, left=left)
+    return Recognition("involute", found, float(np.abs(offsets).max()))
+
+
+def _walked_points(segments: Sequence) -> Tuple[np.ndarray, np.ndarray]:
+    """Points along the curves, with the unit tangent of travel at each."""
+    points, tangents = [], []
+    for seg in segments:
+        # as many as the curve needs, evenly spread; a few more inside a stroke, its middle strays too
+        count = max(len(seg.discretize(tolerance=_FIT_SAGITTA)) - 1, 4)
+        t0, t1 = seg.t_range
+        for k in range(count + 1):
+            t = t0 + (t1 - t0) * k / count
+            dx, dy = seg.derivative_at(t)
+            if math.hypot(dx, dy) <= FLOAT_NOISE:       # a cusp at an end: the direction just inside
+                dx, dy = seg.derivative_at(t + (t1 - t0) / (100 * count) * (1 if 2 * k < count else -1))
+            speed = math.hypot(dx, dy)
+            if speed > 0:
+                points.append(seg.point_at(t))
+                tangents.append((dx / speed, dy / speed))
+    return np.array(points, dtype=np.float64).reshape(-1, 2), np.array(tangents, dtype=np.float64).reshape(-1, 2)
+
+
+def _base_circle(p: np.ndarray, tangents: np.ndarray, center: Optional[np.ndarray]):
+    """(centre, radius) of the circle every normal of the curve is tangent to:
+    p·T = centre·T + radius, linear in all three. The radius is negative if the
+    curve is walked inwards. None if the normals are parallel (a line) or meet in
+    a point (a circle)."""
+    along = np.sum(p * tangents, axis=1)
+    if center is not None:
+        r = float(np.mean(along - tangents @ center))
+    else:
+        rows = np.column_stack([tangents, np.ones(len(p))])
+        solution, _, rank, _ = np.linalg.lstsq(rows, along, rcond=FLOAT_NOISE ** 2)
+        if rank < 3:
+            return None
+        center, r = solution[:2], float(solution[2])
+    return (center, r) if abs(r) > SAME_POINT else None
+
+
+def _least_squares_involute(p: np.ndarray, c: np.ndarray, r: float, fixed: bool):
+    """(centre, radius, angle, offset of each point, unwinding angle of each foot)
+    of the left involute nearest the points, from the base circle (`c`, `r`).
+
+    The normal at a point of an involute is tangent to the base circle, so the
+    offset of a point is exact: L − r·(α − θ), L the length of the tangent from the
+    point to the circle, α the angle where it touches, θ the angle of the involute.
+    Gauss-Newton on it, until a step no longer lowers the sum of squares."""
+    def offsets(c, r, theta):
+        qx, qy = (p - c).T
+        length = np.sqrt(np.maximum(qx * qx + qy * qy - r * r, 0.0))
+        touch = np.unwrap(np.arctan2(qy, qx) + np.arctan2(length, r))
+        if theta is None:
+            theta = float(np.mean(touch - length / r))
+        touch = touch - 2 * math.pi * round(float(np.mean(touch - length / r) - theta) / (2 * math.pi))
+        return length - r * (touch - theta), touch, theta
+
+    d, touch, theta = offsets(c, r, None)
+    total = float(d @ d)
+    while True:
+        rows = np.column_stack([-np.sin(touch), np.cos(touch), theta - touch, np.full(len(p), r)])
+        step = np.linalg.lstsq(rows[:, 2:] if fixed else rows, -d, rcond=None)[0]
+        c1 = c if fixed else c + step[:2]
+        r1, theta1 = r + float(step[-2]), theta + float(step[-1])
+        if not (math.isfinite(r1) and r1 > SAME_POINT):
+            return None
+        d1, touch1, theta1 = offsets(c1, r1, theta1)
+        total1 = float(d1 @ d1)
+        if not total1 < total:
+            return c, r, theta, d, touch - theta
+        c, r, theta, d, touch, total = c1, r1, theta1, d1, touch1, total1

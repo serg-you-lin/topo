@@ -276,6 +276,12 @@ fixed in 1.x. Each was reproduced on the current code.
   one open curve whose two ends are never treated as a gap, so it stays in
   `loose` instead of closing (about 6% of such rings in a random sample); the
   note `open-spline` reports it.
+- *A large circle or arc drawn as very fine strokes can collapse into one line.*
+  Neighbouring strokes are compared two by two, and when they are longer than
+  0.1 mm and stray less than 0.001 mm from one another's line (side² / radius
+  under 0.001: a radius of 25 in strokes of 0.15) the whole row is joined into
+  one straight line, with only the note `merged-lines`. Coarser strokes, and finer
+  ones, are read right.
 - *A curve written as points loses details under 0.02 mm.* Ten or more short
   lines in a row are refitted into lines, arcs, conics and splines within
   0.02 mm of their points; a corner or a hook smaller than that, even on
