@@ -57,6 +57,15 @@ class TestBetweenTwo(unittest.TestCase):
         self.assertAlmostEqual(found[0].distance, 2.0, places=9)
         self.assertEqual(found[0].t_a, 0.0)
 
+    def test_circles_concentric_but_for_the_rounding(self):
+        for x, y in ((0.0, 0.0), (-1018.0, 165.6)):
+            for off in (1.1e-13, 1e-12, 1e-9):
+                with self.subTest(center=(x, y), off=off):
+                    ring = [CircleSeg(center=(x, y), radius=50)]
+                    hole = [CircleSeg(center=(x, y + off), radius=5)]
+                    self.assertAlmostEqual(G.gap(ring, hole).distance, 45.0, places=6)
+                    self.assertEqual(len(G.gaps(ring, hole, within=46)), 1)
+
     def test_a_crossing_is_a_minimum_at_zero(self):
         found = G.gaps(G.circle(10), G.circle(10, center=(15, 0)), within=1)
         self.assertEqual(len(found), 2)
