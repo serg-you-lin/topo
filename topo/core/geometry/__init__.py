@@ -9,7 +9,8 @@ Public (below):
     build.py          build shapes and curves as segments: polygon, rectangle, rounded_rectangle, regular_polygon,
                       circle, ellipse, superellipse, stadium, triangle, right_triangle; arc_through,
                       arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial, involute, trochoid, epitrochoid, hypotrochoid,
-                      archimedean_spiral, logarithmic_spiral, clothoid, clothoid_corner
+                      archimedean_spiral, logarithmic_spiral, clothoid, and in place of a corner
+                      arc_corner, blend_corner, clothoid_corner
     shape.py          shape of a closed contour
     concentric.py     concentric circles; arcs around a circle
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
@@ -48,7 +49,7 @@ Building blocks (imported from the submodule, internal):
 from .build import (polygon, rectangle, rounded_rectangle, regular_polygon, circle, ellipse, superellipse, stadium,
                     triangle, right_triangle, arc_through, arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial,
                     involute, trochoid, epitrochoid, hypotrochoid, archimedean_spiral, logarithmic_spiral,
-                    clothoid, clothoid_corner)
+                    clothoid, arc_corner, blend_corner, clothoid_corner)
 from .shape import contour_shape, ContourShape, ShapeKind
 from .concentric import (
     concentric_groups, ConcentricGroup,
@@ -75,7 +76,8 @@ __all__ = [
     "polygon", "rectangle", "rounded_rectangle", "regular_polygon", "circle", "ellipse", "superellipse", "stadium", "triangle", "right_triangle",
     "arc_through", "arc_from_bulge", "bezier", "parabola", "hyperbola",
     "blend", "polynomial", "involute", "trochoid", "epitrochoid", "hypotrochoid",
-    "archimedean_spiral", "logarithmic_spiral", "clothoid", "clothoid_corner",
+    "archimedean_spiral", "logarithmic_spiral", "clothoid",
+    "arc_corner", "blend_corner", "clothoid_corner",
     "contour_shape", "ContourShape", "ShapeKind",
     "concentric_groups", "ConcentricGroup",
     "arcs_around", "ArcAround",

@@ -563,7 +563,16 @@ angle=20))` gives back 80, 30, 20:
 | `archimedean_spiral(pitch, end, *, start=0, center=(0, 0), angle=0)` | radius growing by `pitch` every turn, turning angle `start`..`end` in radians, >= 0, a `FormulaSeg` |
 | `logarithmic_spiral(radius, growth, end, *, start=0, center=(0, 0), angle=0)` | radius multiplied by `growth` every turn, `radius` at turning angle 0, a `FormulaSeg`; `growth` 1 (a circle) refused |
 | `clothoid(a, length, *, start=(0, 0), angle=0, left=True)` | the Euler spiral from zero curvature, `length` along the curve, a `ClothoidSeg` |
-| `clothoid_corner(corner, direction_in, direction_out, radius)` | the two equal clothoids, head to tail, that round the corner of a line arriving along `direction_in` and one leaving along `direction_out`: curvature 0 at both ends (G2 with both lines), smallest radius `radius` at the joint, each piece `radius·deflection` long. The ends lie on the two lines at the same distance from `corner`; `ValueError` for parallel directions or `radius <= 0`. Returns `list[ClothoidSeg]` |
+| `arc_corner(corner, direction_in, direction_out, radius=None, *, distance=None)` | the arc in place of the corner of a line arriving along `direction_in` and one leaving along `direction_out`, tangent to both. A `CircleSeg` |
+| `blend_corner(corner, direction_in, direction_out, radius=None, *, distance=None, continuity=1)` | the `blend` in place of the same corner: cubic (G1), or with `continuity=2` quintic, curvature 0 at both ends (G2 with both lines). A `BSplineSeg` |
+| `clothoid_corner(corner, direction_in, direction_out, radius=None, *, distance=None)` | the two equal clothoids, head to tail, in place of the same corner: curvature 0 at both ends (G2 with both lines), growing linearly up to the joint, each piece `radius·deflection` long. Returns `list[ClothoidSeg]` |
+
+The three `*_corner` take the same corner and the same size, so one can take the place of
+another: either the smallest `radius` of the curve, or the `distance` of its ends from
+`corner` along the two lines (how much of each line it uses). `ValueError` if both or
+neither is given, if it is not positive, or if the directions are parallel. They build the
+curve only: the lines are to be trimmed at `chain[0].endpoints()[0]` and
+`chain[-1].endpoints()[1]`.
 
 In the arches, the paths of a rolling circle and the spirals a measure that is not
 positive, or `start` equal to `end`, is a `ValueError`. The epi- and hypotrochoid and

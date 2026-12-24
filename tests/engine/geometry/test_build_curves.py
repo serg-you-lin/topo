@@ -96,6 +96,80 @@ class TestInvoluteAndClothoid(unittest.TestCase):
         self.assertAlmostEqual(math.degrees(math.atan2(dy, dx)), 45.0, delta=1e-12)
 
 
+def turned(a, b):
+    return math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+
+
+def smooth(corner, direction_in, direction_out, radius=None, *, distance=None):
+    return g.blend_corner(corner, direction_in, direction_out, radius, distance=distance, continuity=2)
+
+
+class TestCornerFamily(unittest.TestCase):
+    """The same corner and the same size for every curve."""
+    FAMILY = {"arc": g.arc_corner, "cubic": g.blend_corner, "quintic": smooth, "clothoid": g.clothoid_corner}
+    CORNER = (700.0, -300.0)
+
+    def corners(self):
+        for degrees in (20, 60, 90, -90, 120, 150, -150):
+            turn = math.radians(degrees)
+            u, v = (3 * math.cos(0.4), 3 * math.sin(0.4)), (math.cos(0.4 + turn), math.sin(0.4 + turn))
+            for name, build in self.FAMILY.items():
+                with self.subTest(name, degrees=degrees):
+                    yield build, u, v, turn
+
+    def test_tangent_to_both_lines_at_one_distance(self):
+        for build, u, v, turn in self.corners():
+            chain = build(self.CORNER, u, v, distance=12.0)
+            start, end = chain[0].endpoints()[0], chain[-1].endpoints()[1]
+            unit = math.hypot(*u)
+            self.assertLess(math.dist(start, (self.CORNER[0] - 12 * u[0] / unit, self.CORNER[1] - 12 * u[1] / unit)), 1e-9)
+            self.assertLess(math.dist(end, (self.CORNER[0] + 12 * v[0], self.CORNER[1] + 12 * v[1])), 1e-9)
+            self.assertAlmostEqual(turned(u, chain[0].derivative_at(chain[0].t_range[0])), 0, delta=1e-9)
+            self.assertAlmostEqual(turned(v, chain[-1].derivative_at(chain[-1].t_range[1])), 0, delta=1e-9)
+
+    def test_the_smallest_radius_is_the_one_asked(self):
+        for build, u, v, turn in self.corners():
+            smallest, total = math.inf, 0.0
+            for seg in build(self.CORNER, u, v, 10.0):
+                t0, t1 = seg.t_range
+                walk = [t0 + (t1 - t0) * k / 1000 for k in range(1001)]
+                points, tangents = [seg.point_at(t) for t in walk], [seg.derivative_at(t) for t in walk]
+                for p, q, a, b in zip(points, points[1:], tangents, tangents[1:]):
+                    turn_here = turned(a, b)
+                    total += turn_here
+                    if abs(turn_here) > 1e-9:
+                        smallest = min(smallest, math.dist(p, q) / abs(turn_here))
+            self.assertAlmostEqual(smallest, 10.0, delta=0.02)
+            self.assertAlmostEqual(total, turn, delta=1e-6)         # it turns as the corner does, once
+
+    def test_radius_and_distance_are_the_same_curve(self):
+        for build, u, v, turn in self.corners():
+            by_radius = build(self.CORNER, u, v, 10.0)
+            by_distance = build(self.CORNER, u, v, distance=math.dist(by_radius[0].endpoints()[0], self.CORNER))
+            for a, b in zip(by_radius, by_distance):
+                for p, q in zip(a.endpoints(), b.endpoints()):
+                    self.assertLess(math.dist(p, q), 1e-9)
+
+    def test_an_arc_of_the_radius_asked(self):
+        (arc,) = g.arc_corner((0, 0), (1, 0), (0, 1), 10)
+        self.assertEqual(arc.radius, 10)
+        self.assertLess(math.dist(arc.center, (-10, 10)), 1e-12)
+
+    def test_the_quintic_starts_straight(self):
+        (seg,) = smooth((0, 0), (1, 0), (0, 1), 10)
+        a, b, c = seg.control_points[:3]
+        self.assertAlmostEqual(turned((b[0] - a[0], b[1] - a[1]), (c[0] - b[0], c[1] - b[1])), 0, delta=1e-12)
+
+    def test_bad_arguments(self):
+        for name, build in self.FAMILY.items():
+            for args, kw in (((), {}), ((10,), {"distance": 5}), ((0,), {}), ((-1,), {}), ((), {"distance": 0}), ((math.nan,), {})):
+                with self.subTest(name, args=args, kw=kw), self.assertRaises(ValueError):
+                    build((0, 0), (1, 0), (0, 1), *args, **kw)
+            for u, v in (((1, 0), (2, 0)), ((1, 0), (-1, 0)), ((0.3, 0.7), (-0.9, -2.1)), ((0, 0), (0, 1))):
+                with self.subTest(name, u=u, v=v), self.assertRaises(ValueError):
+                    build((0, 0), u, v, 10)
+
+
 class TestClothoidCorner(unittest.TestCase):
 
     def _corner(self, deflection_deg: float, radius: float = 40.0):

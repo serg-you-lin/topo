@@ -6,7 +6,7 @@ for `topo.load_segments`, with the arguments `contour_shape` returns (centre,
 length, width, angle): building and reading use the same measures, so
 `contour_shape(rectangle(...))` gives back the numbers passed. Curves are
 open pieces: an arc, a Bézier curve, an arch of parabola or hyperbola, the
-fillet between two ends, the graph of a polynomial, the involute, the path of
+blend between two ends, the transitions that take the place of a corner, the graph of a polynomial, the involute, the path of
 a point of a rolling circle, the spirals, the clothoid. True curves, not
 polygonal; position angles in degrees, as for shapes, the parameter of a
 formula in radians.
@@ -15,7 +15,7 @@ formula in radians.
 from __future__ import annotations
 
 import math
-from typing import Dict, List, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from ...precision import FLOAT_NOISE
 from ..primitives.spline import BSplineSeg
@@ -25,6 +25,7 @@ from ..primitives.clothoid import ClothoidSeg
 from ..primitives.formula import FormulaSeg
 from ..primitives.involute import InvoluteSeg
 from .measure import unit_vector
+from .numeric import golden_min
 
 Point = Tuple[float, float]
 
@@ -422,36 +423,125 @@ def clothoid(a: float, length: float, *, start: Point = (0.0, 0.0), angle: float
                         left=left)]
 
 
-def clothoid_corner(corner: Point, direction_in: Point, direction_out: Point, radius: float) -> List[ClothoidSeg]:
+# --- In place of a corner: the same corner, the same measures, another curve ---
+
+def _corner_turn(function: str, direction_in: Point, direction_out: Point) -> Tuple[Point, Point, float]:
+    """The two unit directions and the deflection between them (radians, positive to the left)."""
+    u_in = _direction_argument(direction_in, "direction_in", function)
+    u_out = _direction_argument(direction_out, "direction_out", function)
+    deflection = math.atan2(u_in[0] * u_out[1] - u_in[1] * u_out[0], u_in[0] * u_out[0] + u_in[1] * u_out[1])
+    if not abs(math.sin(deflection)) > FLOAT_NOISE:
+        raise ValueError(f"{function}(): the two directions are parallel, there is no corner to round")
+    return u_in, u_out, deflection
+
+
+def _corner_size(function: str, radius: Optional[float], distance: Optional[float],
+                 distance_at: Callable[[], float]) -> Tuple[float, float]:
+    """(smallest radius, distance of the ends from the corner) from the one given: every
+    transition only changes scale, `distance_at` is its distance for a radius of 1."""
+    if (radius is None) == (distance is None):
+        raise ValueError(f"{function}(): give either radius or distance")
+    if distance is None:
+        _positive(function, radius=radius)
+        return radius, radius * distance_at()
+    _positive(function, distance=distance)
+    return distance / distance_at(), distance
+
+
+def _on_the_lines(corner: Point, u_in: Point, u_out: Point, distance: float) -> Tuple[Point, Point]:
+    return ((corner[0] - distance * u_in[0], corner[1] - distance * u_in[1]),
+            (corner[0] + distance * u_out[0], corner[1] + distance * u_out[1]))
+
+
+def arc_corner(corner: Point, direction_in: Point, direction_out: Point, radius: Optional[float] = None, *,
+               distance: Optional[float] = None) -> List[CircleSeg]:
+    """
+    The arc in place of the corner where a line arriving at `corner` along
+    `direction_in` meets the one leaving it along `direction_out` (vectors, any
+    length), tangent to both. Its size is either its `radius` or the `distance`
+    of its ends from `corner`, along the lines: trim the lines there.
+    """
+    u_in, u_out, deflection = _corner_turn("arc_corner", direction_in, direction_out)
+    radius, distance = _corner_size("arc_corner", radius, distance, lambda: math.tan(abs(deflection) / 2))
+    start, _ = _on_the_lines(corner, u_in, u_out, distance)
+    side = 1.0 if deflection > 0 else -1.0
+    center = (start[0] - side * radius * u_in[1], start[1] + side * radius * u_in[0])
+    begin = math.atan2(start[1] - center[1], start[0] - center[0])
+    return [CircleSeg(center=center, radius=radius, start_angle=begin, end_angle=begin + deflection, ccw=deflection > 0)]
+
+
+def blend_corner(corner: Point, direction_in: Point, direction_out: Point, radius: Optional[float] = None, *,
+                 distance: Optional[float] = None, continuity: int = 1) -> List[BSplineSeg]:
+    """
+    The `blend` in place of the corner where a line arriving at `corner` along
+    `direction_in` meets the one leaving it along `direction_out` (vectors, any
+    length): `continuity=1` a cubic tangent to both lines, `continuity=2` a
+    quintic whose curvature is also 0 at both ends. Its size is either its
+    smallest `radius` or the `distance` of its ends from `corner`, along the
+    lines: trim the lines there.
+    """
+    u_in, u_out, _ = _corner_turn("blend_corner", direction_in, direction_out)
+
+    def blend_at(size: float, at: Point) -> List[BSplineSeg]:
+        start, end = _on_the_lines(at, u_in, u_out, size)
+        return blend(start, u_in, end, u_out, continuity=continuity)
+
+    _, distance = _corner_size("blend_corner", radius, distance,
+                               lambda: 1 / _smallest_radius(blend_at(1.0, (0.0, 0.0))[0].control_points))
+    return blend_at(distance, corner)
+
+
+def _smallest_radius(control: Sequence[Point]) -> float:
+    """The smallest radius of curvature of the symmetric Bézier curve on `control`."""
+    def at(points: Sequence[Point], t: float) -> Point:
+        n = len(points) - 1
+        weights = [math.comb(n, i) * t ** i * (1 - t) ** (n - i) for i in range(n + 1)]
+        return sum(w * p[0] for w, p in zip(weights, points)), sum(w * p[1] for w, p in zip(weights, points))
+
+    def differences(points: Sequence[Point]) -> List[Point]:
+        n = len(points) - 1
+        return [(n * (q[0] - p[0]), n * (q[1] - p[1])) for p, q in zip(points, points[1:])]
+
+    first = differences(control)
+    second = differences(first)
+
+    def sharpness(t: float) -> float:
+        (dx, dy), (ax, ay) = at(first, t), at(second, t)
+        return -abs(dx * ay - dy * ax) / math.hypot(dx, dy) ** 3
+
+    # half of it is enough, the other is its mirror image
+    steps = 64
+    k = min(range(steps + 1), key=lambda k: sharpness(k / (2 * steps)))
+    _, best = golden_min(sharpness, max(k - 1, 0) / (2 * steps), min(k + 1, steps) / (2 * steps))
+    return -1 / best
+
+
+def clothoid_corner(corner: Point, direction_in: Point, direction_out: Point, radius: Optional[float] = None, *,
+                    distance: Optional[float] = None) -> List[ClothoidSeg]:
     """
     The transition that rounds the corner where a straight line arriving at
     `corner` along `direction_in` meets the one leaving it along `direction_out`
-    (vectors, any length): two equal clothoids, head to tail, whose smallest
-    radius, at their joint, is `radius`. The curvature is 0 where the chain
-    leaves the first line and where it joins the second (G2 with both), and
-    grows linearly with the arc length up to 1/`radius` at the joint. For a
-    deflection D, each piece has length `radius`·D (clothoid parameter
-    a = `radius`·sqrt(D)) and the chain starts on the incoming line, and ends
-    on the outgoing one, at the same distance T from `corner`: trim the lines there (`chain[0].endpoints()[0]`,
-    `chain[-1].endpoints()[1]`). It turns left or right as the corner does.
+    (vectors, any length): two equal clothoids, head to tail. The curvature is 0
+    where the chain leaves the first line and where it joins the second (G2 with
+    both), and grows linearly with the arc length up to the joint. Its size is
+    either its smallest `radius`, at the joint, or the `distance` of its ends from
+    `corner`, along the lines: trim the lines there (`chain[0].endpoints()[0]`,
+    `chain[-1].endpoints()[1]`). For a deflection D each piece is `radius`·D long
+    (clothoid parameter a = `radius`·sqrt(D)). It turns left or right as the
+    corner does.
     """
-    u_in = _direction_argument(direction_in, "direction_in", "clothoid_corner")
-    u_out = _direction_argument(direction_out, "direction_out", "clothoid_corner")
-    if not radius > 0:
-        raise ValueError(f"clothoid_corner(): radius must be positive, got {radius}")
-    deflection = math.atan2(u_in[0] * u_out[1] - u_in[1] * u_out[0], u_in[0] * u_out[0] + u_in[1] * u_out[1])
-    if deflection == 0 or abs(deflection) == math.pi:
-        raise ValueError("clothoid_corner(): the two directions are parallel, there is no corner to round")
-    left = deflection > 0
-    sweep = abs(deflection)
-    a = radius * math.sqrt(sweep)
-    length = radius * sweep
-    # one piece from the origin along +x: its end (xe, ye); the corner lies on the axis of symmetry of the chain
-    piece = ClothoidSeg(origin=(0.0, 0.0), angle=0.0, a=a, start_param=0.0, end_param=length, left=True)
-    (_, _), (xe, ye) = piece.endpoints()
-    tangent = xe + ye * math.tan(sweep / 2)
-    p_in = (corner[0] - tangent * u_in[0], corner[1] - tangent * u_in[1])
-    p_out = (corner[0] + tangent * u_out[0], corner[1] + tangent * u_out[1])
+    u_in, u_out, deflection = _corner_turn("clothoid_corner", direction_in, direction_out)
+    left, sweep = deflection > 0, abs(deflection)
+
+    def distance_at() -> float:
+        # one piece from the origin along +x: its end (xe, ye); the corner lies on the axis of symmetry of the chain
+        piece = ClothoidSeg(origin=(0.0, 0.0), angle=0.0, a=math.sqrt(sweep), start_param=0.0, end_param=sweep, left=True)
+        (_, _), (xe, ye) = piece.endpoints()
+        return xe + ye * math.tan(sweep / 2)
+
+    radius, distance = _corner_size("clothoid_corner", radius, distance, distance_at)
+    a, length = radius * math.sqrt(sweep), radius * sweep
+    p_in, p_out = _on_the_lines(corner, u_in, u_out, distance)
     heading_in, heading_out = math.atan2(u_in[1], u_in[0]), math.atan2(u_out[1], u_out[0])
     first = ClothoidSeg(origin=p_in, angle=heading_in, a=a, start_param=0.0, end_param=length, left=left)
     # the second piece is the first seen from the outgoing line: from `p_out` backwards, turning the other way
