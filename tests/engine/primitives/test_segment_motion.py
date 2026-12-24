@@ -16,6 +16,7 @@ from topo.core.primitives.spline import BSplineSeg
 from topo.core.primitives.mathseg import segment_endpoints
 from topo.core.primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from topo.core.primitives.clothoid import ClothoidSeg
+from topo.core.primitives.involute import InvoluteSeg
 from topo.core.primitives.formula import FormulaSeg
 
 # shifts: null, almost null, negative, far from the origin both ways
@@ -50,6 +51,9 @@ def _segments() -> list:
                                              start_param=1.4, end_param=0.2)),
         ("formula involute", FormulaSeg("r*(cos(t) + t*sin(t))", "r*(sin(t) - t*cos(t))", 0.2, 2.0, params={"r": 4.0})),
         ("formula backwards", FormulaSeg("t", "t**3 / 9 - exp(-t)", 2.5, -1.5)),
+        ("involute", InvoluteSeg(center=(2.0, 3.0), angle=0.7, base_radius=4.0, start_param=0.2, end_param=2.0)),
+        ("involute right backwards", InvoluteSeg(center=(-1.0, 0.5), angle=-2.0, base_radius=1.5, start_param=3.0,
+                                                 end_param=0.5, left=False)),
         ("clothoid", ClothoidSeg(origin=(1.0, -2.0), angle=0.4, a=5.0, start_param=-3.0, end_param=8.0)),
         ("clothoid right backwards", ClothoidSeg(origin=(-4.0, 6.0), angle=2.0, a=1.5, start_param=2.5,
                                                  end_param=0.5, left=False)),

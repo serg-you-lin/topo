@@ -190,6 +190,7 @@ they do not import `topo.core`/`tools`/`io`/`rules`. What it needs:
 | `topo.primitives.MathSeg`, `ConicSeg` | the mothers: every segment has `t_range`, `point_at(t)`, `derivative_at(t)`, `endpoints()`, `algebra` ("polynomial" / "rational" / "transcendental"); circles, ellipses, parabolas and hyperbolas are `ConicSeg` with `equation` (A..F) |
 | `topo.primitives.ParabolaSeg`, `HyperbolaSeg` | the other conics; `to_bspline()` is the same curve as an exact rational quadratic spline, for a format that has no conics |
 | `topo.primitives.FormulaSeg` | a curve given by `x` and `y` formulas in `t` (text, closed grammar, named `params`), exact symbolic derivative; `to_bspline(tolerance=)` approximates it for a format without formulas |
+| `topo.primitives.InvoluteSeg` | `(center, angle, base_radius, start_param, end_param, *, left=True)`: the involute of a circle, a `FormulaSeg` whose formula is fixed; the parameter is the unwinding angle (radians). `center`, `angle`, `base_radius`, `left` are read on it after any motion or cut; exact length; `curvature_at(t)`, infinite at the cusp on the base circle |
 | `topo.primitives.ClothoidSeg` | the Euler spiral, curvature growing with arc length (κ = s/a²); exact length, tangent and `curvature_at`; `to_bspline(tolerance=)` approximates it |
 | `topo.model.Edge.of(segment, role, *, style=None) -> Edge` | the `Edge` of a segment: endpoints on the segment's true points (no grid); a closed circle, spline or ellipse has a single node |
 | `topo.model.EdgeStyle(*, linetype="", linetype_desc="", dash=None, color=None, filled=False)` | the effective look of the source entity, with no words of any format: `dash` are signed marks (`> 0` dash, `0` dot, `< 0` gap; `()` continuous, `None` unknown — a dash-array `[3, 1]` is `(3, -1)`), `color` is `(r, g, b)`, `filled` the line is a side of a filled area; `to_dxf` writes each ring of filled sides back as a solid fill. The adapter resolves inheritance (a "by layer" style) before handing it over |
@@ -544,6 +545,7 @@ angle=20))` gives back 80, 30, 20:
 | `regular_polygon(sides, radius, *, center=(0, 0), angle=0)` | regular polygon inscribed in the circle of radius `radius`, first vertex at `angle` |
 | `circle(radius, *, center=(0, 0))` | a `CircleSeg` |
 | `ellipse(length, width, *, center=(0, 0), angle=0)` | a whole `EllipseSeg`, axes `length` × `width` (`length` >= `width`), long axis at `angle` |
+| `superellipse(length, width, exponent, *, center=(0, 0), angle=0)` | the Lamé curve \|2x/length\|ⁿ + \|2y/width\|ⁿ = 1, n = `exponent` > 2 (2 is the ellipse, growing n tends to the rectangle): eight `FormulaSeg`, tangent at the joints; `ValueError` for n <= 2 or so large that it is the rectangle |
 | `stadium(length, width, *, center=(0, 0), angle=0)` | two true semicircles (`CircleSeg`) and two parallel sides; overall `length` × `width` |
 | `triangle(a, b, c, *, start=(0, 0), angle=0)` | the triangle with sides `a`, `b`, `c`; side `a` from `start` at `angle` degrees |
 | `right_triangle(leg_a, leg_b, *, start=(0, 0), angle=0)` | the right triangle with the right angle at `start`; `leg_a` at `angle`, `leg_b` at `angle` + 90° |
@@ -554,7 +556,7 @@ angle=20))` gives back 80, 30, 20:
 | `hyperbola(length, width, semi_axis, *, vertex=(0, 0), angle=0)` | the same arch on one branch of a hyperbola, a `HyperbolaSeg`; `semi_axis` is the distance centre–vertex |
 | `blend(start, start_direction, end, end_direction, *, continuity=1)` | the polynomial curve joining two ends along their directions: cubic, tangent (G1); `continuity=2` quintic with zero curvature at the ends (G2 with lines). An exact `BSplineSeg` |
 | `polynomial(coefficients, x_from, x_to)` | the graph of y = c0 + c1·x + … as an exact Bézier `BSplineSeg` (a `LineSeg` up to degree 1) |
-| `involute(base_radius, end, *, start=0, center=(0, 0), angle=0)` | the involute of a circle, unwinding angle `start`..`end` in radians, a `FormulaSeg` |
+| `involute(base_radius, end, *, start=0, center=(0, 0), angle=0)` | the involute of a circle, unwinding angle `start`..`end` in radians, an `InvoluteSeg` |
 | `trochoid(radius, distance, end, *, start=0, origin=(0, 0), angle=0)` | the path of a point at `distance` from the centre of a circle rolling on a line, rolling angle `start`..`end` in radians, a `FormulaSeg`; `distance` = `radius` is the cycloid |
 | `epitrochoid(fixed_radius, rolling_radius, distance, end, *, start=0, center=(0, 0), angle=0)` | the same, rolling outside a circle; `start`..`end` is the angle of the line of the centres, in radians; `distance` = `rolling_radius` is the epicycloid. Closes after as many turns as the denominator of fixed / rolling in lowest terms |
 | `hypotrochoid(fixed_radius, rolling_radius, distance, end, *, start=0, center=(0, 0), angle=0)` | the same, rolling inside; `ValueError` unless the rolling circle is the smaller, and for the one hypocycloid that is a straight line (fixed = 2 · rolling) |

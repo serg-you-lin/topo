@@ -3,14 +3,15 @@ tests/engine/geometry/test_build_curves.py
 ------------------------------------------
 The curve constructors of `topo.geometry`: the fillet between two ends, the
 graph of a polynomial, the involute, the clothoid, the triangle from the
-sides, arcs, Bézier curves, conic arches, rolling circles, spirals. Micro-cases with the answer in closed form.
+sides, arcs, Bézier curves, conic arches, rolling circles, spirals, the
+superellipse. Micro-cases with the answer in closed form.
 """
 
 import math
 import unittest
 
 import topo
-from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, HyperbolaSeg, LineSeg, ParabolaSeg
+from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, HyperbolaSeg, InvoluteSeg, LineSeg, ParabolaSeg
 
 g = topo.geometry
 TURN = 2 * math.pi
@@ -80,7 +81,7 @@ class TestInvoluteAndClothoid(unittest.TestCase):
 
     def test_involute_starts_from_the_circle_and_unwinds(self):
         (seg,) = g.involute(10.0, 1.2, center=(5.0, 5.0), angle=90)
-        self.assertIsInstance(seg, FormulaSeg)
+        self.assertIsInstance(seg, InvoluteSeg)
         start, _ = seg.endpoints()
         self.assertAlmostEqual(start[0], 5.0, delta=1e-12)
         self.assertAlmostEqual(start[1], 15.0, delta=1e-12)
@@ -183,6 +184,40 @@ class TestRoundedRectangle(unittest.TestCase):
         for radius in (0.0, -1.0, 2.5, 3.0):
             with self.subTest(radius=radius), self.assertRaises(ValueError):
                 g.rounded_rectangle(10.0, 5.0, radius)
+
+
+class TestSuperellipse(unittest.TestCase):
+
+    def _on(self, segments, length, width, n):
+        for seg in segments:
+            for k in range(21):
+                x, y = seg.point_at(seg.t_range[1] * k / 20)
+                self.assertAlmostEqual(abs(2 * x / length) ** n + abs(2 * y / width) ** n, 1.0, delta=1e-11)
+
+    def test_on_its_equation_and_the_area_in_closed_form(self):
+        for n in (2.01, 2.5, 4.0, 10.0, 200.0):
+            with self.subTest(n=n):
+                pieces = g.superellipse(80.0, 50.0, n)
+                self._on(pieces, 80.0, 50.0, n)
+                (cluster,) = topo.heal(topo.load_segments(pieces)).faces().clusters
+                area = 80 * 50 * math.exp(2 * math.lgamma(1 + 1 / n) - math.lgamma(1 + 2 / n))
+                self.assertAlmostEqual(cluster.area, area, delta=1e-8)
+
+    def test_a_ring_tangent_at_every_joint(self):
+        pieces = g.superellipse(30.0, 50.0, 3.0, center=(5.0, -2.0), angle=25)
+        for a, b in zip(pieces, pieces[1:] + pieces[:1]):
+            self.assertAlmostEqual(math.dist(a.endpoints()[1], b.endpoints()[0]), 0.0, delta=1e-12)
+            (ax, ay), (bx, by) = a.derivative_at(a.t_range[1]), b.derivative_at(0.0)
+            self.assertAlmostEqual(math.atan2(ax * by - ay * bx, ax * bx + ay * by), 0.0, delta=1e-12)
+        a = math.radians(25)
+        first = pieces[0].endpoints()[0]
+        self.assertAlmostEqual(math.dist(first, (5 + 15 * math.cos(a), -2 + 15 * math.sin(a))), 0.0, delta=1e-12)
+
+    def test_refused(self):
+        for length, width, exponent in ((0.0, 1.0, 3.0), (1.0, 1.0, 2.0), (1.0, 1.0, 1.0), (1.0, 1.0, math.inf),
+                                        (10.0, 10.0, 1e9)):
+            with self.subTest(exponent=exponent), self.assertRaises(ValueError):
+                g.superellipse(length, width, exponent)
 
 
 class TestArcs(unittest.TestCase):

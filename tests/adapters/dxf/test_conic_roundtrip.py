@@ -14,7 +14,7 @@ import warnings
 import topo
 import topo_dxf
 from topo.precision import SAME_POINT
-from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, HyperbolaSeg, LineSeg, ParabolaSeg
+from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, HyperbolaSeg, InvoluteSeg, LineSeg, ParabolaSeg
 
 CONICS = [
     ParabolaSeg(vertex=(0.0, 0.0), focus=(0.0, 1.0), start_param=-4.0, end_param=4.0),
@@ -55,6 +55,7 @@ class TestConicRoundTrip(unittest.TestCase):
 
     def test_formula_and_clothoid_read_back_within_same_point(self):
         curves = [FormulaSeg("r*(cos(t) + t*sin(t))", "r*(sin(t) - t*cos(t))", 0.0, 1.2, params={"r": 10.0}),
+                  InvoluteSeg((1.0, 2.0), 0.3, 10.0, 0.2, 1.2),
                   ClothoidSeg(origin=(0.0, 0.0), angle=0.0, a=4.0, start_param=0.0, end_param=7.0)]
         for curve in curves:
             with self.subTest(curve=type(curve).__name__):

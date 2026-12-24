@@ -23,6 +23,7 @@ from ..primitives.line import LineSeg
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from ..primitives.clothoid import ClothoidSeg
 from ..primitives.formula import FormulaSeg
+from ..primitives.involute import InvoluteSeg
 from .measure import unit_vector
 
 Point = Tuple[float, float]
@@ -110,6 +111,31 @@ def ellipse(length: float, width: float, *, center: Point = (0.0, 0.0), angle: f
     major = (length / 2 * math.cos(a), length / 2 * math.sin(a))
     return [EllipseSeg(center=tuple(center), major_axis=major, ratio=width / length,
                        start_param=0.0, end_param=2 * math.pi)]
+
+
+def superellipse(length: float, width: float, exponent: float, *, center: Point = (0.0, 0.0),
+                 angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    The superellipse (Lamé curve) |2x / length|^n + |2y / width|^n = 1 centered
+    at `center`, `length` at `angle` degrees, n = `exponent`: between the
+    ellipse, n = 2, and the rectangle, to which it tends as n grows. Eight
+    pieces, each half a quadrant, tangent at the joints. `exponent` > 2: below,
+    the curvature on the axes is infinite.
+    """
+    _positive("superellipse", length=length, width=width, exponent=exponent)
+    if not exponent > 2:
+        raise ValueError(f"superellipse(): the exponent must be greater than 2 (2 is ellipse()), got {exponent}")
+    # where both terms of the equation are 1/2: up to here one coordinate is the parameter, beyond it the other
+    joint = 2 ** (-1 / exponent)
+    if (1 - joint) * math.hypot(length, width) / 2 <= FLOAT_NOISE:
+        raise ValueError(f"superellipse(): with exponent {exponent} it is a rectangle, use rectangle()")
+    out: List[FormulaSeg] = []
+    for quadrant in range(4):
+        a, b = (length / 2, width / 2) if quadrant % 2 == 0 else (width / 2, length / 2)
+        params = {"a": a, "b": b, "n": exponent}
+        for x, y, start, end in (("a*(1 - t**n)**(1/n)", "b*t", 0.0, joint), ("a*t", "b*(1 - t**n)**(1/n)", joint, 0.0)):
+            out += _formula("superellipse", x, y, start, end, params, center, angle + 90 * quadrant)
+    return out
 
 
 def stadium(length: float, width: float, *, center: Point = (0.0, 0.0), angle: float = 0.0) -> list:
@@ -280,7 +306,7 @@ def polynomial(coefficients: Sequence[float], x_from: float, x_to: float) -> lis
 
 
 def involute(base_radius: float, end: float, *, start: float = 0.0, center: Point = (0.0, 0.0),
-             angle: float = 0.0) -> List[FormulaSeg]:
+             angle: float = 0.0) -> List[InvoluteSeg]:
     """
     The involute of the circle of radius `base_radius` at `center`: the path
     of the end of a string unwound from it, from unwinding angle `start` to
@@ -289,8 +315,7 @@ def involute(base_radius: float, end: float, *, start: float = 0.0, center: Poin
     """
     if not base_radius > 0:
         raise ValueError(f"involute(): base_radius must be positive, got {base_radius}")
-    seg = FormulaSeg("r*(cos(t) + t*sin(t))", "r*(sin(t) - t*cos(t))", start, end, params={"r": base_radius})
-    return [seg.rotated(math.radians(angle)).translated(*center)]
+    return [InvoluteSeg(center, math.radians(angle), base_radius, start, end)]
 
 
 def _formula(function: str, x: str, y: str, start: float, end: float, params: Dict[str, float], at: Point,

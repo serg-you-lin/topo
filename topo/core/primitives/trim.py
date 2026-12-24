@@ -21,6 +21,7 @@ from .spline import BSplineSeg, _insert_to_degree
 from .conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from .clothoid import ClothoidSeg
 from .formula import FormulaSeg
+from .involute import InvoluteSeg
 from .minimize import certified_min, point_split
 
 _TWO_PI = 2 * math.pi
@@ -53,7 +54,10 @@ def _sub_interval(seg, a: Point, b: Point):
     t0, t1 = seg.t_range
     sign = 1.0 if seg.end_param >= seg.start_param else -1.0
     ta, tb = (_curve_param(seg, p, t0, t1) for p in (a, b))
-    return replace(seg, start_param=seg.start_param + sign * ta, end_param=seg.start_param + sign * tb)
+    start, end = seg.start_param + sign * ta, seg.start_param + sign * tb
+    if isinstance(seg, InvoluteSeg):
+        return seg._over(start, end)
+    return replace(seg, start_param=start, end_param=end)
 
 
 def _sub_open_conic(seg, a: Point, b: Point):

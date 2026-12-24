@@ -7,8 +7,8 @@ decided by the consumer.
 
 Public (below):
     build.py          build shapes and curves as segments: polygon, rectangle, rounded_rectangle, regular_polygon,
-                      circle, ellipse, stadium, triangle, right_triangle; arc_through, arc_from_bulge, bezier,
-                      parabola, hyperbola, blend, polynomial, involute, trochoid, epitrochoid, hypotrochoid,
+                      circle, ellipse, superellipse, stadium, triangle, right_triangle; arc_through,
+                      arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial, involute, trochoid, epitrochoid, hypotrochoid,
                       archimedean_spiral, logarithmic_spiral, clothoid, clothoid_corner
     shape.py          shape of a closed contour
     concentric.py     concentric circles; arcs around a circle
@@ -44,8 +44,8 @@ Building blocks (imported from the submodule, internal):
     measure.py        also: angle of a chord, length of a polyline
 """
 
-from .build import (polygon, rectangle, rounded_rectangle, regular_polygon, circle, ellipse, stadium, triangle,
-                    right_triangle, arc_through, arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial,
+from .build import (polygon, rectangle, rounded_rectangle, regular_polygon, circle, ellipse, superellipse, stadium,
+                    triangle, right_triangle, arc_through, arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial,
                     involute, trochoid, epitrochoid, hypotrochoid, archimedean_spiral, logarithmic_spiral,
                     clothoid, clothoid_corner)
 from .shape import contour_shape, ContourShape, ShapeKind
@@ -70,7 +70,7 @@ from .axis import (
 )
 
 __all__ = [
-    "polygon", "rectangle", "rounded_rectangle", "regular_polygon", "circle", "ellipse", "stadium", "triangle", "right_triangle",
+    "polygon", "rectangle", "rounded_rectangle", "regular_polygon", "circle", "ellipse", "superellipse", "stadium", "triangle", "right_triangle",
     "arc_through", "arc_from_bulge", "bezier", "parabola", "hyperbola",
     "blend", "polynomial", "involute", "trochoid", "epitrochoid", "hypotrochoid",
     "archimedean_spiral", "logarithmic_spiral", "clothoid", "clothoid_corner",

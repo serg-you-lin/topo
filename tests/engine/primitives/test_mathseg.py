@@ -13,6 +13,7 @@ import topo
 from topo.core.primitives.spline import BSplineSeg
 from topo.core.primitives.mathseg import MathSeg, segment_endpoints
 from topo.core.primitives.clothoid import ClothoidSeg
+from topo.core.primitives.involute import InvoluteSeg
 from topo.core.primitives.conics import CircleSeg, ConicSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from topo.core.primitives.formula import FormulaSeg
 from topo.core.primitives.line import LineSeg
@@ -136,7 +137,7 @@ class TestAlgebra(unittest.TestCase):
 
     def test_every_primitive_has_its_group(self):
         expected = {LineSeg: "polynomial", ParabolaSeg: "polynomial", CircleSeg: "rational", EllipseSeg: "rational",
-                    HyperbolaSeg: "rational", ClothoidSeg: "transcendental"}
+                    HyperbolaSeg: "rational", ClothoidSeg: "transcendental", InvoluteSeg: "transcendental"}
         for name, seg in _all():
             if type(seg) in expected:
                 self.assertEqual(seg.algebra, expected[type(seg)], name)

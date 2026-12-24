@@ -11,6 +11,7 @@ from topo.core.primitives.spline import BSplineSeg
 from topo.core.primitives.mathseg import segment_endpoints
 from topo.core.primitives.conics import CircleSeg, EllipseSeg
 from topo.core.primitives.clothoid import ClothoidSeg
+from topo.core.primitives.involute import InvoluteSeg
 from topo.core.primitives.formula import FormulaSeg
 from topo.core.primitives.trim import sub_segment
 from topo.core.geometry.measure import Reach, segment_length
@@ -205,6 +206,7 @@ class TestCurveBranch(unittest.TestCase):
     CURVES = {
         "spiral clothoid": ClothoidSeg(origin=(0, 0), angle=0, a=1.0, start_param=0, end_param=30),
         "long involute": FormulaSeg(x="cos(t) + t*sin(t)", y="sin(t) - t*cos(t)", start_param=0, end_param=200),
+        "involute, its class": InvoluteSeg((3, 4), 1.0, 1.0, 0, 200, left=False),
         "non-uniform hairpin": FormulaSeg(x="50 * sin(pi * t**3)", y="0.01 * t", start_param=0, end_param=1),
     }
 

@@ -15,6 +15,7 @@ from ..primitives.line import LineSeg
 from ..primitives.spline import BSplineSeg
 from ..primitives.mathseg import MathSeg
 from ..primitives.clothoid import ClothoidSeg
+from ..primitives.involute import InvoluteSeg
 from ..primitives.conics import HyperbolaSeg, ParabolaSeg, CircleSeg, EllipseSeg
 from .numeric import golden_min
 
@@ -75,7 +76,7 @@ def track_length(pts) -> float:
 def segment_length(segment) -> float:
     """
     Real length of a single native primitive. A line and a circle have a
-    closed formula, a clothoid its arc-length parameter; every other curve
+    closed formula, an involute too, a clothoid its arc-length parameter; every other curve
     the integral of its exact speed |P'(t)|. A spline whose knots do
     not define it falls back to the polyline of `discretize()`.
     """
@@ -85,6 +86,8 @@ def segment_length(segment) -> float:
         return segment.radius * segment._sweep()
     if isinstance(segment, ClothoidSeg):
         return abs(segment.end_param - segment.start_param)   # the parameter is the arc length
+    if isinstance(segment, InvoluteSeg):
+        return segment._length()
     if isinstance(segment, BSplineSeg) and not segment._defined():
         return track_length(segment.discretize())
     from .integrals import curve_length   # integrals sits above measure

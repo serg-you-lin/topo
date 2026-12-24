@@ -112,6 +112,7 @@ def _describe_segment(seg) -> str:
     from .core.primitives.conics import EllipseSeg, HyperbolaSeg, ParabolaSeg, is_arc, is_full_circle
     from .core.primitives.clothoid import ClothoidSeg
     from .core.primitives.formula import FormulaSeg
+    from .core.primitives.involute import InvoluteSeg
 
     if seg is None:
         return "<no segment>"
@@ -137,6 +138,9 @@ def _describe_segment(seg) -> str:
                 f"s={seg.start_param:.2f}..{seg.end_param:.2f}")
     if isinstance(seg, ClothoidSeg):
         return (f"clothoid origin={_p(seg.origin)} a={seg.a:.2f} s={seg.start_param:.2f}..{seg.end_param:.2f} "
+                f"{'left' if seg.left else 'right'}")
+    if isinstance(seg, InvoluteSeg):
+        return (f"involute c={_p(seg.center)} rb={seg.base_radius:.2f} s={seg.start_param:.2f}..{seg.end_param:.2f} "
                 f"{'left' if seg.left else 'right'}")
     if isinstance(seg, FormulaSeg):
         return f"formula x={seg.x} y={seg.y} s={seg.start_param:.2f}..{seg.end_param:.2f}"
