@@ -17,6 +17,7 @@ import unittest
 
 from topo.core.primitives.line import distance_to_segment
 from topo.core.primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg
+from topo.core.primitives.clothoid import ClothoidSeg
 from topo.core.primitives.spline import BSplineSeg
 
 TOL = 0.01
@@ -96,6 +97,44 @@ class TestHyperbolaStep(unittest.TestCase):
                 h = HyperbolaSeg((0.0, 0.0), (a, 0.0), ratio, lo, hi)
                 curve = _samples(h._point, lo, hi)
                 self.assertLessEqual(_deviation(h.discretize(tolerance=TOL), curve), TOL)
+
+
+class TestGridStartsAtThePiece(unittest.TestCase):
+    """The grid belongs to the whole curve, its cost to the piece: it was walked
+    from parameter 0, and a short piece far from there never ended."""
+
+    CURVES = (
+        ("hyperbola", lambda lo, hi: HyperbolaSeg((0.0, 0.0), (3.0, 1.0), 0.6, lo, hi), -3.0, 2.5),
+        ("thin hyperbola", lambda lo, hi: HyperbolaSeg((0.0, 0.0), (1e-7, 0.0), 2.0, lo, hi), -16.0, 17.0),
+        ("clothoid", lambda lo, hi: ClothoidSeg((0.0, 0.0), 0.0, 10.0, lo, hi), -30.0, 45.0),
+    )
+
+    def test_a_short_piece_far_from_the_origin(self):
+        huge = HyperbolaSeg((0.0, 0.0), (1.08e10, 0.0), 0.66, -4.43 - 1e-11, -4.43)
+        far = ClothoidSeg((0.0, 0.0), 0.0, 1.0, 1e5, 1e5 + 0.01)
+        for name, curve in (("hyperbola", huge), ("clothoid", far)):
+            with self.subTest(name):
+                self.assertLess(len(curve.discretize(tolerance=0.001)), 100)
+
+    def test_a_piece_has_the_vertices_of_the_whole(self):
+        for name, make, lo, hi in self.CURVES:
+            whole = make(lo, hi)._parameters(TOL)
+            for f, g in ((0.1, 0.35), (0.3, 0.8), (0.6, 0.95)):
+                a, b = lo + f * (hi - lo), lo + g * (hi - lo)
+                with self.subTest(name, f=f):
+                    self.assertEqual(make(a, b)._parameters(TOL)[1:-1], [s for s in whole if a < s < b])
+
+    def test_every_chord_within_tolerance(self):
+        for name, make, lo, hi in self.CURVES:
+            curve = make(lo, hi)
+            for tolerance in (1e-4, TOL, 1.0):
+                params = curve._parameters(tolerance)
+                for a, b in zip(params, params[1:]):
+                    p, q = curve.point_at(a - lo), curve.point_at(b - lo)
+                    worst = max(distance_to_segment(curve.point_at(a - lo + (b - a) * k / 16), p, q) for k in range(1, 16))
+                    if worst > tolerance * (1 + 1e-6) + 1e-9:
+                        self.fail(f"{name} at {tolerance}: chord {a}..{b} is {worst} away")
+
 
 def _deviation_along(poly, curve_pts, window: int = 64) -> float:
     """Like `_deviation`, but the samples and the polygon go the same way: every
