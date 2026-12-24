@@ -849,6 +849,38 @@ deprecated in 1.1 (`FutureWarning`), removed in 1.3.
 
 ---
 
+### `recognize`
+
+```python
+topo.geometry.recognize(segment, *, tolerance=SAME_POINT) -> Recognition | None
+```
+
+**Which line or conic a primitive is**, within `tolerance` (mm); `None` if none. A DXF
+has no parabola and no hyperbola: they come back as splines, and this finds their numbers.
+
+| `Recognition` | |
+|---|---|
+| `family` | `"line"`, `"circle"`, `"parabola"`, `"ellipse"`, `"hyperbola"` |
+| `segment` | that curve over the same stretch, in the same direction; its fields are the parameters (`vertex`, `focus`, `center`, ...) |
+| `deviation` | the farthest a point of the primitive lies from it, mm |
+
+The family with the fewest parameters wins (line 2, circle 3, parabola 4, ellipse and
+hyperbola 5): one with more always comes at least as near. So a **short stretch of any
+curve is an arc**: at the default tolerance a parabola with the focus at 5 mm is told
+from an arc from about 3.5 mm of length, a 30 x 15 ellipse from a parabola from about
+12 mm.
+
+It answers for one primitive, not for a chain. It is a question: nothing is replaced.
+`heal()` on its own already turns a spline that is an arc or an ellipse into it.
+
+**Mutates** nothing. **Raises** `ValueError` if `tolerance` is not positive and finite.
+
+```python
+found = topo.geometry.recognize(edge.segment)
+if found and found.family == "parabola":
+    print(found.segment.vertex, found.segment.focus, found.deviation)
+```
+
 ### `simplify_spline`
 
 ```python
