@@ -40,7 +40,7 @@ A function that modifies its argument returns `None`.
 
 1. [Input geometry](#1-input-geometry) — `load_segments`, `load_geometry`, `RoleRule`, `name_rules`, writing an adapter
 2. [Validation](#2-validation) — `validate_document`, `validate_result`
-3. [Processing](#3-processing) — `heal` → `Network` (`faces()` / `outlines()`) and their building blocks (core), experimental `parity_faces` (a third reading), `merge_aligned`, `split`, `anchor_texts` (tools)
+3. [Processing](#3-processing) — `heal` → `Network` (`faces()` / `outlines()`) and their building blocks (core), experimental `parity_faces` (a third reading), `rejoin_sides`, `split`, `anchor_texts` (tools)
 4. [Export](#4-export) — `save_json`, `to_json`, `to_shapely`; experimental `to_view_model`, `to_svg`, `save_svg`
 5. [Inspection / debug](#5-inspection--debug) — `inspect_document`, `inspect_result`
 6. [Domain types](#6-domain-types)
@@ -261,7 +261,7 @@ you build a `Result` by other means.
 `heal` repairs the geometry once and returns a `Network`; `faces()` and
 `outlines()` are its two readings (`topo/core/`), one from the inside and one
 from the outside — the caller picks the one that suits the input;
-`merge_aligned`, `split`, `anchor_texts` are optional stages on a
+`rejoin_sides`, `split`, `anchor_texts` are optional stages on a
 `Result` (`topo/tools/`, the caller chooses which and in what order). Writing
 in a format belongs to an adapter: `topo_dxf.to_dxf` (§8); `to_svg`/`to_view_model`
 are in §4, experimental. What a contour or a line *means* is
@@ -1103,10 +1103,10 @@ repeating the junction point). A single straight stroke is
 ---
 
 
-### `merge_aligned`
+### `rejoin_sides`
 
 ```python
-topo.merge_aligned(result: Result, *, distance) -> Result
+topo.rejoin_sides(result: Result, *, distance) -> Result
 ```
 
 A new `Result` where a side drawn in pieces, with a step up to `distance` (mm)
@@ -1123,8 +1123,8 @@ styles stay apart.
   strokes and a staircase stay as drawn.
 - A contour that would cross itself, or another contour, stays as drawn.
 
-**Returns** a new `Result`; `notes` gains `curves-merged` (where, how large the
-steps) and `curves-left` (where a row stays as drawn).
+**Returns** a new `Result`; `notes` gains `sides-rejoined` (where, how large the
+steps) and `sides-left` (where a row stays as drawn).
 **Mutates** nothing; `loose`, texts and `cluster.overlay` are the same objects, so
 write the overlay after the call.
 **Raises** `ValueError` if `distance` is not positive and finite, `TypeError` if it is
@@ -1139,7 +1139,7 @@ where the second follows it.
 
 ```python
 result = topo.heal(doc, max_gap=0.05).faces()
-result = topo.merge_aligned(result, distance=0.05)
+result = topo.rejoin_sides(result, distance=0.05)
 ```
 
 ### `split`

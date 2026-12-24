@@ -1,5 +1,5 @@
 """
-topo/core/geometry/aligned.py
+topo/core/geometry/rejoin.py
 ------------------------------
 Consecutive curves of one ring that nearly continue one another, made one: a
 side drawn in two pieces with a step of a few hundredths between them.
@@ -35,7 +35,7 @@ _ROOM = 10      # distances: a side at 6 degrees or more from the row is reached
 
 
 @dataclass(frozen=True)
-class AlignedRow:
+class SideRow:
     """
     A row of consecutive curves that nearly continue one another.
 
@@ -49,13 +49,13 @@ class AlignedRow:
 
 
 @dataclass
-class AlignedRing:
-    """The ring after `merge_aligned_ring`: `merged` the rows that became one
+class RejoinedRing:
+    """The ring after `rejoin_ring`: `rejoined` the rows that became one
     curve, `left` those that stay as drawn."""
     segments: list
     styles:   list
-    merged:   List[AlignedRow] = field(default_factory=list)
-    left:     List[AlignedRow] = field(default_factory=list)
+    rejoined: List[SideRow] = field(default_factory=list)
+    left:     List[SideRow] = field(default_factory=list)
 
 
 @dataclass
@@ -65,7 +65,7 @@ class _Row:
     span:    List[int]
 
 
-def merge_aligned_ring(segments: Sequence, styles: Sequence, distance: float) -> AlignedRing:
+def rejoin_ring(segments: Sequence, styles: Sequence, distance: float) -> RejoinedRing:
     """
     The ring `segments` (head to tail) with every row of nearly aligned curves
     made one within `distance`. Two curves are in a row when they are the same
@@ -82,23 +82,23 @@ def merge_aligned_ring(segments: Sequence, styles: Sequence, distance: float) ->
     segs = list(segments)
     looks = list(styles) + [None] * (len(segs) - len(styles))
     rows = _rows(segs, looks, distance)
-    out = AlignedRing(segs, list(styles))
+    out = RejoinedRing(segs, list(styles))
     if not rows:
         return out
     ring = _Ring(segs)
     for row in rows:
         kept, offset, at = _kept(segs, row, distance)
-        found = AlignedRow(at, offset, len(row.members))
+        found = SideRow(at, offset, len(row.members))
         if kept is not None and ring.put(row, *kept, distance):
-            out.merged.append(found)
+            out.rejoined.append(found)
         else:
             out.left.append(found)
-    if not out.merged:
+    if not out.rejoined:
         return out
     alive = [k for k in range(len(segs)) if ring.at[k] is not None]
     result = [ring.at[k] for k in alive]
     if _simple(segs) and not _simple(result):
-        return AlignedRing(segs, list(styles), [], out.merged + out.left)
+        return RejoinedRing(segs, list(styles), [], out.rejoined + out.left)
     out.segments = result
     out.styles = [looks[k] for k in alive] if styles else []
     return out
@@ -106,7 +106,7 @@ def merge_aligned_ring(segments: Sequence, styles: Sequence, distance: float) ->
 
 def drawn_steps(segments: Sequence, styles: Sequence, distance: float) -> List[Tuple[Point, float]]:
     """(where, the smallest `distance` that merges it) of every step up to
-    `distance` that `merge_aligned_ring` would take away: two curves that
+    `distance` that `rejoin_ring` would take away: two curves that
     continue one another, a short side between them."""
     segs = list(segments)
     if not any(segment_length(s) <= distance + FLOAT_NOISE for s in segs):

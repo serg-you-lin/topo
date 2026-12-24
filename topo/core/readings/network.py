@@ -26,7 +26,7 @@ from ..base.cleanup import (NEAR_FULL_ARC_MISSING, closed_touches, dangling_spli
                             open_near_full_arcs, self_crossings)
 from ..base.merge import near_copies
 from ..base.prepare import normalize, prepare
-from ..geometry.aligned import drawn_steps
+from ..geometry.rejoin import drawn_steps
 from ..geometry.measure import FLOAT_NOISE, reach
 from ..primitives.mathseg import segment_is_closed
 from ..topology.edge import Edge
@@ -265,7 +265,7 @@ def drawn_step_warnings(clusters: list, gap: float) -> List[Diagnostic]:
         "drawn-step", f"{_plural(len(steps), 'side', 'sides')} drawn in pieces with a step no larger than max_gap, left as drawn",
         points=[at for at, _ in steps],
         notes=[f"{_range_text([size for _, size in steps], '.4f')} mm, max_gap {gap:g} mm"],
-        help=f"result = topo.merge_aligned(result, distance={_ceil_2(steps[-1][1]):g}) makes one curve of each",
+        help=f"result = topo.rejoin_sides(result, distance={_ceil_2(steps[-1][1]):g}) makes one curve of each",
         param="distance", value=steps[-1][1])]
 
 

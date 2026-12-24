@@ -279,7 +279,7 @@ DIAGNOSTIC_CODES = {
                 "rim-cut", "face-colour"},
     "note": {"merged-lines", "merged-arcs", "welded", "arc-joined", "open-spline", "non-contour",
              "no-loop", "free-end", "joining-edge", "gap-closed", "ends-joined", "curves-moved", "tied-ends-joined", "arc-bent",
-             "curves-merged", "curves-left"},
+             "sides-rejoined", "sides-left"},
     "error": {"empty", "no-closed-outer", "open-contour", "no-area"},
 }
 

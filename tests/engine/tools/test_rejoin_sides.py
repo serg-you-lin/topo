@@ -1,7 +1,7 @@
 """
-tests/engine/tools/test_merge_aligned.py
+tests/engine/tools/test_rejoin_sides.py
 
-`topo.merge_aligned`: a side drawn in pieces with a small step between them
+`topo.rejoin_sides`: a side drawn in pieces with a small step between them
 becomes one curve, on every primitive; a curve written as strokes, a staircase
 and a slot stay as drawn.
 """
@@ -10,7 +10,7 @@ import math
 import unittest
 
 import topo
-from topo.core.geometry.aligned import merge_aligned_ring
+from topo.core.geometry.rejoin import rejoin_ring
 from topo.core.primitives.extend import extended
 from topo.core.geometry.nearest import nearest_on
 from topo.core.primitives.trim import sub_segment
@@ -49,7 +49,7 @@ def read(segments, max_gap=0.0):
 
 def one(segments, distance=0.05):
     """The outer contour after the merge, and the result."""
-    result = topo.merge_aligned(read(segments), distance=distance)
+    result = topo.rejoin_sides(read(segments), distance=distance)
     return result.clusters[0].outer, result
 
 
@@ -64,7 +64,7 @@ class TestSteps(unittest.TestCase):
             outer, result = one(stepped(x, 0.02))
             self.assertEqual(len(outer.segments), 4)
             self.assertAlmostEqual(outer.area, area, places=9)
-            self.assertEqual([len(n.points) for n in result.notes if n.code == "curves-merged"], [1])
+            self.assertEqual([len(n.points) for n in result.notes if n.code == "sides-rejoined"], [1])
 
     def test_equal_lengths_give_the_middle_line(self):
         outer, _ = one(stepped(50, 0.02))
@@ -76,7 +76,7 @@ class TestSteps(unittest.TestCase):
         for x in (20, 50, 80):
             drawn = stepped(x, 0.02)
             areas = {round(sum(a[0] * b[1] - b[0] * a[1] for a, b in
-                               (s.endpoints() for s in merge_aligned_ring(drawn[k:] + drawn[:k], [], 0.05).segments)) / 2, 9)
+                               (s.endpoints() for s in rejoin_ring(drawn[k:] + drawn[:k], [], 0.05).segments)) / 2, 9)
                      for k in range(len(drawn))}
             self.assertEqual(len(areas), 1, x)
 
@@ -88,7 +88,7 @@ class TestSteps(unittest.TestCase):
     def test_a_detached_short_side_is_closed_by_heal_first(self):
         drawn = stepped(80, 0.02)
         del drawn[1]
-        outer = topo.merge_aligned(read(drawn, max_gap=0.05), distance=0.05).clusters[0].outer
+        outer = topo.rejoin_sides(read(drawn, max_gap=0.05), distance=0.05).clusters[0].outer
         self.assertEqual(len(outer.segments), 4)
 
     def test_a_round_beside_keeps_its_radius_and_its_tangents(self):
@@ -106,7 +106,7 @@ class TestSteps(unittest.TestCase):
                  LineSeg(start=(-10, 0), end=(-10.02, 0)),
                  CircleSeg(center=(0, 0), radius=10.02, start_angle=math.pi, end_angle=2 * math.pi),
                  LineSeg(start=(10.02, 0), end=(10, 0))]
-        circle, = merge_aligned_ring(drawn, [], 0.05).segments
+        circle, = rejoin_ring(drawn, [], 0.05).segments
         self.assertTrue(circle.full)
         self.assertAlmostEqual(circle.radius, 10.02)      # the longer of the two
 
@@ -114,8 +114,8 @@ class TestSteps(unittest.TestCase):
 class TestLeftAsDrawn(unittest.TestCase):
 
     def left(self, segments, distance=0.05):
-        found = merge_aligned_ring(segments, [], distance)
-        self.assertEqual(found.merged, [])
+        found = rejoin_ring(segments, [], distance)
+        self.assertEqual(found.rejoined, [])
         self.assertEqual(found.segments, segments)
         return len(found.left)
 
@@ -135,7 +135,7 @@ class TestLeftAsDrawn(unittest.TestCase):
                                    distance=0.5), 0)
 
     def test_pieces_of_different_style(self):
-        found = merge_aligned_ring(stepped(80, 0.02), ["red", "red", "blue", "red", "red", "red"], 0.05)
+        found = rejoin_ring(stepped(80, 0.02), ["red", "red", "blue", "red", "red", "red"], 0.05)
         self.assertEqual(len(found.segments), 6)
 
     def test_a_contour_that_would_cross_another(self):
@@ -145,13 +145,13 @@ class TestLeftAsDrawn(unittest.TestCase):
         hole = g.rectangle(10, 10, center=(10, -5.02))
         result = read(drawn + hole)
         self.assertEqual(len(result.clusters[0].inners), 1)
-        same = topo.merge_aligned(result, distance=0.05)
+        same = topo.rejoin_sides(result, distance=0.05)
         self.assertEqual(len(same.clusters[0].outer.segments), 4)       # the long side is the outer one
         drawn = ring((0, 0), (20, 0), (20, 0.04), (100, 0.04), (100, 50), (0, 50))
         hole = g.rectangle(10, 10, center=(10, 5.02))
-        kept = topo.merge_aligned(read(drawn + hole), distance=0.05)
+        kept = topo.rejoin_sides(read(drawn + hole), distance=0.05)
         self.assertEqual(len(kept.clusters[0].outer.segments), 6)
-        self.assertIn("curves-left", codes(kept.notes))
+        self.assertIn("sides-left", codes(kept.notes))
 
 
 class TestEveryPrimitive(unittest.TestCase):
@@ -187,7 +187,7 @@ class TestEveryPrimitive(unittest.TestCase):
         for name, curve in self.CURVES.items():
             for f in (0.35, 0.5, 0.7):
                 with self.subTest(name, f=f):
-                    found = merge_aligned_ring(self.cut(curve, f, 0.02), [], 0.05)
+                    found = rejoin_ring(self.cut(curve, f, 0.02), [], 0.05)
                     self.assertEqual(len(found.segments), 3)
                     self.assertIs(type(found.segments[0]), type(curve))
                     for a, b in zip(found.segments, found.segments[1:] + found.segments[:1]):
@@ -221,33 +221,33 @@ class TestResult(unittest.TestCase):
 
     def test_the_input_is_not_touched(self):
         before = [list(c.segments) for c in (self.result.clusters[0].outer, *self.result.clusters[0].inners)]
-        merged = topo.merge_aligned(self.result, distance=0.05)
+        merged = topo.rejoin_sides(self.result, distance=0.05)
         self.assertEqual(before, [c.segments for c in (self.result.clusters[0].outer, *self.result.clusters[0].inners)])
         self.assertIsNot(merged.clusters[0].outer, self.result.clusters[0].outer)
 
     def test_the_tree_points_to_the_new_contours(self):
-        cluster = topo.merge_aligned(self.result, distance=0.05).clusters[0]
+        cluster = topo.rejoin_sides(self.result, distance=0.05).clusters[0]
         self.assertIs(cluster.inners[0].parent, cluster.outer)
         self.assertEqual(cluster.inners[0].depth, 1)
         self.assertAlmostEqual(topo.to_shapely(cluster).area, 5000 - 25 * math.pi, delta=0.05)
 
     def test_loose_is_the_same_and_the_contours_are_closed(self):
-        merged = topo.merge_aligned(self.result, distance=0.05)
+        merged = topo.rejoin_sides(self.result, distance=0.05)
         self.assertEqual(merged.loose, self.result.loose)
         self.assertEqual(contour_jumps(merged), [])
         self.assertTrue(merged.is_valid)
 
     def test_a_second_call_changes_nothing(self):
-        once = topo.merge_aligned(self.result, distance=0.05)
-        twice = topo.merge_aligned(once, distance=0.05)
+        once = topo.rejoin_sides(self.result, distance=0.05)
+        twice = topo.rejoin_sides(once, distance=0.05)
         self.assertEqual(once.clusters[0].outer.segments, twice.clusters[0].outer.segments)
 
     def test_distance_must_be_positive(self):
         for bad in (0, -1, math.inf, math.nan):
             with self.assertRaises(ValueError):
-                topo.merge_aligned(self.result, distance=bad)
+                topo.rejoin_sides(self.result, distance=bad)
         with self.assertRaises(TypeError):
-            topo.merge_aligned(self.result, distance="0.1")
+            topo.rejoin_sides(self.result, distance="0.1")
 
 
 class TestWarning(unittest.TestCase):
@@ -260,9 +260,9 @@ class TestWarning(unittest.TestCase):
         for result in (net.faces(), net.outlines()):
             warning, = [w for w in result.warnings if w.code == "drawn-step"]
             self.assertAlmostEqual(warning.value, 0.02)
-            self.assertIn("topo.merge_aligned(result, distance=0.02)", warning.help)
+            self.assertIn("topo.rejoin_sides(result, distance=0.02)", warning.help)
             self.assertEqual(len(result.clusters[0].outer.segments), 6)     # the reading changes nothing
-            merged = topo.merge_aligned(result, distance=warning.value)
+            merged = topo.rejoin_sides(result, distance=warning.value)
             self.assertEqual(len(merged.clusters[0].outer.segments), 4)
             self.assertNotIn("drawn-step", codes(merged.warnings))
 

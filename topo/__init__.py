@@ -32,7 +32,7 @@ from .tools.anchor       import anchor_texts
 # One Result per piece, no format: every exporter writes one.
 from .tools.split        import split, Split
 # A side drawn in pieces with a small step between them: one curve, on request.
-from .tools.aligned      import merge_aligned
+from .tools.rejoin       import rejoin_sides
 from .rules.validator     import validate_document, validate_result
 from .io.json_export      import to_json, save_json
 # Explicit conversion to shapely for overlay, buffer, WKT: the model does not
@@ -98,7 +98,7 @@ __all__ = [
     "Network",
     "split",
     "anchor_texts",
-    "merge_aligned",
+    "rejoin_sides",
     "geometry",
     "precision",
     "experimental",
