@@ -284,3 +284,47 @@ class TestTreeOrderUnderMotion(unittest.TestCase):
                 result = topo.heal(topo.load_segments([segment(s) for s in segs])).faces()
                 self.assertEqual(len(result.clusters), 1)
                 self.assertEqual([c.depth for c in result.clusters[0].inners], [1, 1])
+
+
+class TestContoursThatTouch(unittest.TestCase):
+    """A contour that touches the one it lies in is inside it at every angle, and
+    one that touches it from outside, or crosses it, is not."""
+
+    ANGLES = [math.radians(k + 0.37) for k in range(0, 360, 15)]
+
+    @staticmethod
+    def _depths(radius, distance, angle):
+        center = (distance * math.cos(angle), distance * math.sin(angle))
+        circles = [topo.geometry.circle(10), topo.geometry.circle(radius, center=center)]
+        clusters, _ = _make_builder().build(
+            [ClosedCurve(role=ContourRole.UNKNOWN, segments=c) for c in circles])
+        return [sorted(i.depth for i in c.inners) for c in clusters]
+
+    def test_tangent_from_inside_is_inside(self):
+        for angle in self.ANGLES:
+            with self.subTest(angle=angle):
+                self.assertEqual(self._depths(4, 6, angle), [[1]])
+
+    def test_tangent_from_outside_is_outside(self):
+        for angle in self.ANGLES:
+            with self.subTest(angle=angle):
+                self.assertEqual(self._depths(4, 14, angle), [[], []])
+
+    def test_a_crossing_is_not_inside(self):
+        for angle in self.ANGLES:
+            with self.subTest(angle=angle):
+                self.assertEqual(self._depths(4, 6.01, angle), [[], []])
+
+    def test_a_circle_smaller_than_the_tolerance_beside_another_is_outside(self):
+        self.assertEqual(self._depths(0.0005, 10.0006, 0.37), [[], []])
+
+    def test_faces_gives_the_island_tangent_to_its_window(self):
+        plate = topo.geometry.rectangle(40, 40)
+        for angle in self.ANGLES:
+            center = (6 * math.cos(angle), 6 * math.sin(angle))
+            with self.subTest(angle=angle):
+                result = topo.heal(topo.load_segments(
+                    [plate, topo.geometry.circle(10), topo.geometry.circle(4, center=center)])).faces()
+                self.assertEqual(len(result.clusters), 1)
+                self.assertEqual(sorted(i.depth for i in result.clusters[0].inners), [1, 2])
+                self.assertAlmostEqual(result.clusters[0].area, 1600 - math.pi * (100 - 16), places=3)

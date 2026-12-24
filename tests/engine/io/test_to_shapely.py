@@ -86,3 +86,42 @@ def test_drawn_closed_an_ambit_a_void_or_a_closed_curve():
     assert feature_closed(_Item(open_run), _Item(open_run, is_void=True))
     closed = topo.Contour(segments=open_run, role="outer")
     assert feature_closed(closed, None)
+
+
+def _plate_with_a_void_in_the_overlay(window, island, hole):
+    from topo.model import Cluster, Contour, ContourRole, Overlay
+    outer = Contour.from_segments(topo.geometry.rectangle(200, 200), ContourRole.OUTER)
+    island = Contour.from_segments(island, ContourRole.INNER, depth=2, parent=outer)
+    hole = Contour.from_segments(hole, ContourRole.INNER, depth=3, parent=island)
+    overlay = Overlay()
+    overlay.add("cut", _Item(window, is_void=True))
+    return Cluster(outer, inners=[island, hole], overlay=overlay)
+
+
+@pytest.mark.parametrize("tolerance", [None, 0.5])
+def test_an_island_in_an_overlay_void_stays_filled(tolerance):
+    square = topo.geometry.rectangle
+    cluster = _plate_with_a_void_in_the_overlay(square(120, 120), square(80, 80), square(40, 40))
+    assert cluster.area == pytest.approx(30400)
+    assert topo.to_shapely(cluster, tolerance=tolerance).area == pytest.approx(30400)
+
+
+@pytest.mark.parametrize("degrees", range(0, 360, 30))
+def test_an_island_tangent_to_its_overlay_void_stays_filled(degrees):
+    angle = math.radians(degrees + 0.37)
+    center = (20 * math.cos(angle), 20 * math.sin(angle))
+    circle = topo.geometry.circle
+    cluster = _plate_with_a_void_in_the_overlay(circle(60), circle(40, center=center), circle(10, center=center))
+    assert topo.to_shapely(cluster).area == pytest.approx(cluster.area, abs=0.5)
+
+
+def test_an_overlay_void_inside_an_island_is_taken_from_it():
+    from topo.model import Cluster, Contour, ContourRole, Overlay
+    square = topo.geometry.rectangle
+    outer = Contour.from_segments(square(200, 200), ContourRole.OUTER)
+    window = Contour.from_segments(square(120, 120), ContourRole.INNER, depth=1, parent=outer)
+    island = Contour.from_segments(square(80, 80), ContourRole.INNER, depth=2, parent=window)
+    overlay = Overlay()
+    overlay.add("cut", _Item(square(40, 40), is_void=True))
+    cluster = Cluster(outer, inners=[window, island], overlay=overlay)
+    assert topo.to_shapely(cluster).area == pytest.approx(cluster.area) == pytest.approx(30400)
