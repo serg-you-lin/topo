@@ -5,8 +5,10 @@ between two boundaries and within one, on shapes built with topo's own API."""
 
 import math
 import unittest
+from unittest import mock
 
 import topo
+from topo.core.geometry import distance, pieces
 from topo.core.geometry.measure import FLOAT_NOISE
 from topo.core.primitives import BSplineSeg, CircleSeg, LineSeg
 from topo.core.primitives.formula import FormulaSeg
@@ -176,6 +178,45 @@ class TestWithinOne(unittest.TestCase):
         d = [LineSeg((0, -5), (0, 5)), CircleSeg(center=(0, 0), radius=5, start_angle=math.pi / 2,
                                                   end_angle=-math.pi / 2, ccw=False)]
         self.assertEqual(G.gaps(d, within=6), [])
+
+
+class TestCusps(unittest.TestCase):
+    """The work a cusp asks for, counted: seconds depend on the machine."""
+
+    def _counted(self, segments, within):
+        with mock.patch.object(distance, "_evaluate", wraps=distance._evaluate) as evaluate:
+            found = G.gaps(segments, within=within)
+        return found, evaluate.call_count
+
+    def test_two_sides_meeting_in_a_tip_do_not_descend_for_ever(self):
+        # a cubic whose control point written three times is a tip: near it the value falls as s^6
+        ring = [(0, -.25), (.5, -.25), (1, -.25), (1.5, -.25), (3.5, -4), (9.5, -4), (11.5, 0), (9.5, 4),
+                (3.5, 4), (1.5, .25), (1, .25), (.5, .25), (0, .25), (-.5, .25), (-1, .25), (-1.5, .25),
+                (-3.5, 4)] + [(-13.5, 0)] * 3 + [(-3.5, -4), (-1.5, -.25), (-1, -.25), (-.5, -.25)]
+        points = ring + ring[:3]
+        curve = BSplineSeg(degree=3, control_points=points, knots=[float(i) for i in range(len(points) + 4)])
+        found, evaluations = self._counted(curve, 2)
+        self.assertEqual(len(found), 1)
+        self.assertAlmostEqual(found[0].on_a[0], 0.0, places=6)
+        self.assertLess(evaluations, 20_000)
+
+    def test_a_cusped_formula_is_cut_in_few_pieces(self):
+        # 15 and 9, the pen on the rim: five cusps, five crossings on a circle of radius 3.75
+        curve = FormulaSeg("6*cos(t) + 9*cos(2*t/3)", "6*sin(t) - 9*sin(2*t/3)", 0, 6 * math.pi)
+        chain = pieces.chains([curve])[0][1]
+        self.assertLess(len(pieces.chain_pieces(0, chain).pieces), 400)
+        found, evaluations = self._counted(curve, 1e-9)
+        self.assertEqual(len(found), 5)
+        for g in found:
+            self.assertAlmostEqual(math.hypot(*g.on_a), 3.75, places=6)
+        self.assertLess(evaluations, 100_000)
+
+    def test_a_crossing_does_not_measure_the_whole_lap(self):
+        # at a crossing the chord is 0 and the lap long: no integral to know it is long
+        curve = FormulaSeg("6*cos(t) + 7*cos(2*t/3)", "6*sin(t) - 7*sin(2*t/3)", 0, 6 * math.pi)
+        with mock.patch.object(pieces, "arc_length", wraps=pieces.arc_length) as integral:
+            self.assertEqual(len(G.gaps(curve, within=1e-9)), 10)
+        self.assertLess(integral.call_count, 200)
 
 
 class TestArguments(unittest.TestCase):

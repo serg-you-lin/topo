@@ -160,6 +160,7 @@ def _descend(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
     border where the model has no minimum inside), the box halved until the
     value drops. Stops when no step lowers it, down to the doubles: the step
     no longer moves the point, or the model promises less than the last bit
+    of the value; or, within FLOAT_NOISE of zero, a step leaves more than half
     of the value."""
     P, P1, P2, Q, Q1, Q2, r, f = _evaluate(A, ca, u, B, cb, v, box_u, box_v)
     while True:
@@ -183,7 +184,12 @@ def _descend(A: _Side, ca: int, u: float, box_u: Tuple[float, float],
             if cand[-1] < f:
                 break
             reach_u, reach_v = reach_u / 2, reach_v / 2
+        # where the curves meet, however flat the contact, a Newton step leaves less than
+        # 1/e of the value (((2k-2)/(2k-1))^2k at order k): more is rounding, walked for ever
+        rounding = cand[-1] > f / 2 and 2 * f <= FLOAT_NOISE ** 2
         u, v = nu, nv
+        if rounding:
+            return u, v
         P, P1, P2, Q, Q1, Q2, r, f = cand
 
 
