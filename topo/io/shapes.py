@@ -14,7 +14,7 @@ from shapely.geometry import LineString, MultiPolygon, Polygon
 from shapely.ops import unary_union
 
 from ..core.geometry.measure import track_points
-from ..core.geometry.shapely_polygons import build_polygon, curve_polygon
+from ..core.geometry.shapely_polygons import build_polygon, curve_polygon, polygon_within
 from ..core.primitives.mathseg import DEFAULT_TOLERANCE
 from ..model import Cluster, OpenCurve
 
@@ -57,8 +57,10 @@ def _ring(item, tolerance: Optional[float]) -> Polygon:
 
 def _cluster(cluster: Cluster, tolerance: Optional[float]):
     """Even-odd on the hierarchy: every contour at even depth is a shell, its
-    children at odd depth its holes."""
+    children at odd depth its holes. An overlay void is taken from every shell
+    but the islands that lie in it."""
     contours = [cluster.outer] + list(cluster.inners)
+    voids = [(curve_polygon(v), _ring(v, tolerance)) for v in cluster.overlay_voids]
     pieces = []
     for shell in contours:
         if shell.depth % 2:
@@ -66,12 +68,13 @@ def _cluster(cluster: Cluster, tolerance: Optional[float]):
         holes = [c for c in cluster.inners
                  if c.depth == shell.depth + 1 and (c.parent or cluster.outer) is shell]
         outline = _ring(shell, tolerance)
-        pieces.append(Polygon(outline.exterior.coords,
-                              [_ring(h, tolerance).exterior.coords for h in holes]))
+        piece = Polygon(outline.exterior.coords,
+                        [_ring(h, tolerance).exterior.coords for h in holes])
+        cuts = [ring for whole, ring in voids
+                if shell is cluster.outer or whole is None
+                or not polygon_within(curve_polygon(shell), whole)]
+        pieces.append(piece.difference(unary_union(cuts)) if cuts else piece)
     filled = unary_union(pieces)
-    voids = [_ring(v, tolerance) for v in cluster.overlay_voids]
-    if voids:
-        filled = filled.difference(unary_union(voids))
     if isinstance(filled, (Polygon, MultiPolygon)):
         return filled
     return MultiPolygon([g for g in getattr(filled, "geoms", []) if isinstance(g, Polygon)])

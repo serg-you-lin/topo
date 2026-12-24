@@ -16,24 +16,13 @@ from ...model.curve import ClosedCurve
 from ...model.cluster import Cluster
 from ...model.contour import Contour
 from ...model.role import ContourRole, is_structural_role
-from ..geometry.shapely_polygons import curve_polygon, with_polygon
+from ..geometry.shapely_polygons import curve_polygon, polygon_within, with_polygon
 from ..geometry.measure import FLOAT_NOISE, noise_runs, track_points
 from ..geometry.rings import ring_scale
 from ..geometry.regions import enclosing
-from ..primitives.mathseg import DEFAULT_TOLERANCE
-
-_SAGITTAS = 2 * DEFAULT_TOLERANCE   # one for each of two discretized curves
 
 
 # --- Containment tree ---
-
-def _within(inner, outer) -> bool:
-    """`inner` lies in `outer` but for the discretization: two curves that touch
-    become polygons that overlap by up to a sagitta each."""
-    if inner.intersection(outer).area <= inner.area / 2:
-        return False
-    return outer.buffer(_SAGITTAS).contains(inner)
-
 
 def containing(polygons: list) -> list:
     """For each polygon the indices of those before it in the list that contain
@@ -47,7 +36,7 @@ def containing(polygons: list) -> list:
     shapely.prepare(shapes)
     sure = shapely.contains(shapes[outer], shapes[inner])
     for i, o, inside in zip(inner.tolist(), outer.tolist(), sure.tolist()):
-        if inside or _within(polygons[i], polygons[o]):
+        if inside or polygon_within(polygons[i], polygons[o]):
             around[i].append(o)
     return [sorted(found) for found in around]
 
