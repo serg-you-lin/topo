@@ -540,17 +540,32 @@ angle=20))` gives back 80, 30, 20:
 |---|---|
 | `polygon(points)` | the polygon through the given points, closed on its own; at least 3 points |
 | `rectangle(length, width, *, center=(0, 0), angle=0)` | rectangle, long side at `angle` degrees |
+| `rounded_rectangle(length, width, radius, *, center=(0, 0), angle=0)` | overall `length` × `width`, four true arcs of `radius`; `ValueError` unless 0 < 2·`radius` < both sides (at the limit: `stadium`, `circle`) |
 | `regular_polygon(sides, radius, *, center=(0, 0), angle=0)` | regular polygon inscribed in the circle of radius `radius`, first vertex at `angle` |
 | `circle(radius, *, center=(0, 0))` | a `CircleSeg` |
 | `ellipse(length, width, *, center=(0, 0), angle=0)` | a whole `EllipseSeg`, axes `length` × `width` (`length` >= `width`), long axis at `angle` |
 | `stadium(length, width, *, center=(0, 0), angle=0)` | two true semicircles (`CircleSeg`) and two parallel sides; overall `length` × `width` |
 | `triangle(a, b, c, *, start=(0, 0), angle=0)` | the triangle with sides `a`, `b`, `c`; side `a` from `start` at `angle` degrees |
 | `right_triangle(leg_a, leg_b, *, start=(0, 0), angle=0)` | the right triangle with the right angle at `start`; `leg_a` at `angle`, `leg_b` at `angle` + 90° |
+| `arc_through(start, middle, end)` | the arc from `start` to `end` through `middle`, a `CircleSeg`; `ValueError` if the points are aligned or two coincide |
+| `arc_from_bulge(start, end, bulge)` | the arc whose height over half its chord is `bulge` = tan(sweep / 4): positive counter-clockwise, ±1 half a turn; `ValueError` for bulge 0 (a straight line) or not finite, or coincident ends |
+| `bezier(control_points)` | the Bézier curve of any degree, an exact `BSplineSeg` (a `LineSeg` on two points); `ValueError` with fewer than 2 points or all coincident |
+| `parabola(length, width, *, vertex=(0, 0), angle=0)` | the symmetric arch `length` deep along its axis and `width` wide at the opening, a `ParabolaSeg`; the axis leaves `vertex` at `angle` towards the opening |
+| `hyperbola(length, width, semi_axis, *, vertex=(0, 0), angle=0)` | the same arch on one branch of a hyperbola, a `HyperbolaSeg`; `semi_axis` is the distance centre–vertex |
 | `blend(start, start_direction, end, end_direction, *, continuity=1)` | the polynomial curve joining two ends along their directions: cubic, tangent (G1); `continuity=2` quintic with zero curvature at the ends (G2 with lines). An exact `BSplineSeg` |
 | `polynomial(coefficients, x_from, x_to)` | the graph of y = c0 + c1·x + … as an exact Bézier `BSplineSeg` (a `LineSeg` up to degree 1) |
 | `involute(base_radius, end, *, start=0, center=(0, 0), angle=0)` | the involute of a circle, unwinding angle `start`..`end` in radians, a `FormulaSeg` |
+| `trochoid(radius, distance, end, *, start=0, origin=(0, 0), angle=0)` | the path of a point at `distance` from the centre of a circle rolling on a line, rolling angle `start`..`end` in radians, a `FormulaSeg`; `distance` = `radius` is the cycloid |
+| `epitrochoid(fixed_radius, rolling_radius, distance, end, *, start=0, center=(0, 0), angle=0)` | the same, rolling outside a circle; `start`..`end` is the angle of the line of the centres, in radians; `distance` = `rolling_radius` is the epicycloid. Closes after as many turns as the denominator of fixed / rolling in lowest terms |
+| `hypotrochoid(fixed_radius, rolling_radius, distance, end, *, start=0, center=(0, 0), angle=0)` | the same, rolling inside; `ValueError` unless the rolling circle is the smaller, and for the one hypocycloid that is a straight line (fixed = 2 · rolling) |
+| `archimedean_spiral(pitch, end, *, start=0, center=(0, 0), angle=0)` | radius growing by `pitch` every turn, turning angle `start`..`end` in radians, >= 0, a `FormulaSeg` |
+| `logarithmic_spiral(radius, growth, end, *, start=0, center=(0, 0), angle=0)` | radius multiplied by `growth` every turn, `radius` at turning angle 0, a `FormulaSeg`; `growth` 1 (a circle) refused |
 | `clothoid(a, length, *, start=(0, 0), angle=0, left=True)` | the Euler spiral from zero curvature, `length` along the curve, a `ClothoidSeg` |
 | `clothoid_corner(corner, direction_in, direction_out, radius)` | the two equal clothoids, head to tail, that round the corner of a line arriving along `direction_in` and one leaving along `direction_out`: curvature 0 at both ends (G2 with both lines), smallest radius `radius` at the joint, each piece `radius·deflection` long. The ends lie on the two lines at the same distance from `corner`; `ValueError` for parallel directions or `radius <= 0`. Returns `list[ClothoidSeg]` |
+
+In the arches, the paths of a rolling circle and the spirals a measure that is not
+positive, or `start` equal to `end`, is a `ValueError`. The epi- and hypotrochoid and
+the spirals go round counter-clockwise; `.mirrored()` gives the other hand.
 
 Rhombi, trapezoids and every other shape with straight sides are a `polygon`.
 

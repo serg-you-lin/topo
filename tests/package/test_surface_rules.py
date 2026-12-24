@@ -158,6 +158,17 @@ DATA = {
     'topo.geometry.polynomial': ('coefficients', 'x_from', 'x_to'),
     'topo.geometry.involute': ('base_radius', 'end'),
     'topo.geometry.clothoid': ('a', 'length'),
+    'topo.geometry.rounded_rectangle': ('length', 'width', 'radius'),
+    'topo.geometry.arc_through': ('start', 'middle', 'end'),
+    'topo.geometry.arc_from_bulge': ('start', 'end', 'bulge'),
+    'topo.geometry.bezier': ('control_points',),
+    'topo.geometry.parabola': ('length', 'width'),
+    'topo.geometry.hyperbola': ('length', 'width', 'semi_axis'),
+    'topo.geometry.trochoid': ('radius', 'distance', 'end'),
+    'topo.geometry.epitrochoid': ('fixed_radius', 'rolling_radius', 'distance', 'end'),
+    'topo.geometry.hypotrochoid': ('fixed_radius', 'rolling_radius', 'distance', 'end'),
+    'topo.geometry.archimedean_spiral': ('pitch', 'end'),
+    'topo.geometry.logarithmic_spiral': ('radius', 'growth', 'end'),
     'topo.primitives.LineSeg': ('start', 'end'),
     'topo.primitives.LineSeg.rotated': ('angle',),
     'topo.primitives.LineSeg.translated': ('dx', 'dy'),
@@ -200,6 +211,10 @@ DATA = {
 DECLARED_EXCEPTIONS = {
     ("topo.Overlay.get", "default"),   # the dict.get protocol
     ("topo.geometry.Gap", "distance"),  # a field of the result of gap(), not an option
+    # how far the point is from the centre of the rolling circle: a measure of the curve, not a threshold
+    ("topo.geometry.trochoid", "distance"),
+    ("topo.geometry.epitrochoid", "distance"),
+    ("topo.geometry.hypotrochoid", "distance"),
 }
 
 # a parameter with this name is an option, always: a safety net for when

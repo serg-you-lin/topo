@@ -3,16 +3,17 @@ tests/engine/geometry/test_build_curves.py
 ------------------------------------------
 The curve constructors of `topo.geometry`: the fillet between two ends, the
 graph of a polynomial, the involute, the clothoid, the triangle from the
-sides. Micro-cases with the answer in closed form.
+sides, arcs, Bézier curves, conic arches, rolling circles, spirals. Micro-cases with the answer in closed form.
 """
 
 import math
 import unittest
 
 import topo
-from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, LineSeg
+from topo.primitives import BSplineSeg, ClothoidSeg, FormulaSeg, HyperbolaSeg, LineSeg, ParabolaSeg
 
 g = topo.geometry
+TURN = 2 * math.pi
 
 
 def _turn(seg, t: float) -> float:
@@ -167,6 +168,150 @@ class TestTriangle(unittest.TestCase):
     def test_sides_that_do_not_close_refused(self):
         with self.assertRaises(ValueError):
             g.triangle(1.0, 2.0, 3.0)
+
+
+class TestRoundedRectangle(unittest.TestCase):
+
+    def test_ring_with_the_area_in_closed_form(self):
+        sides = g.rounded_rectangle(60.0, 30.0, 5.0, center=(3.0, 4.0), angle=20)
+        for a, b in zip(sides, sides[1:] + sides[:1]):
+            self.assertAlmostEqual(math.dist(a.endpoints()[1], b.endpoints()[0]), 0.0, delta=1e-12)
+        (cluster,) = topo.heal(topo.load_segments(sides)).faces().clusters
+        self.assertAlmostEqual(cluster.area, 60 * 30 - (4 - math.pi) * 25, delta=1e-6)
+
+    def test_refuses_a_radius_that_leaves_no_side(self):
+        for radius in (0.0, -1.0, 2.5, 3.0):
+            with self.subTest(radius=radius), self.assertRaises(ValueError):
+                g.rounded_rectangle(10.0, 5.0, radius)
+
+
+class TestArcs(unittest.TestCase):
+
+    def test_through_three_points_on_either_side_and_past_half_a_turn(self):
+        for middle in ((12.0, 14.0), (12.0, -14.0), (20.0, 90.0), (-15.0, 3.0)):
+            with self.subTest(middle=middle):
+                (arc,) = g.arc_through((0.0, 0.0), middle, (40.0, 0.0))
+                start, end = arc.endpoints()
+                self.assertAlmostEqual(math.dist(start, (0.0, 0.0)), 0.0, delta=1e-12)
+                self.assertAlmostEqual(math.dist(end, (40.0, 0.0)), 0.0, delta=1e-12)
+                self.assertAlmostEqual(math.dist(g.nearest_point([arc], middle), middle), 0.0, delta=1e-12)
+
+    def test_through_refuses_aligned_or_coincident_points(self):
+        for points in (((0, 0), (0.1, 0.1), (0.3, 0.3)), ((0, 0), (3, 3), (1, 1)), ((0, 0), (1, 1), (0, 0)),
+                       ((0, 0), (0, 0), (1, 0))):
+            with self.subTest(points=points), self.assertRaises(ValueError):
+                g.arc_through(*points)
+
+    def test_bulge_is_the_height_over_half_the_chord(self):
+        for bulge, top in ((0.5, (20.0, -10.0)), (-0.5, (20.0, 10.0)), (1.0, (20.0, -20.0)), (2.0, (20.0, -40.0))):
+            with self.subTest(bulge=bulge):
+                (arc,) = g.arc_from_bulge((0.0, 0.0), (40.0, 0.0), bulge)
+                self.assertAlmostEqual(math.dist(arc.point_at(arc.t_range[1] / 2), top), 0.0, delta=1e-12)
+                self.assertEqual(arc.ccw, bulge > 0)
+
+    def test_bulge_refuses_what_is_no_arc(self):
+        for end, bulge in (((1, 0), 0.0), ((0, 0), 1.0), ((1, 0), math.inf), ((1, 0), math.nan)):
+            with self.subTest(end=end, bulge=bulge), self.assertRaises(ValueError):
+                g.arc_from_bulge((0, 0), end, bulge)
+
+
+class TestBezierAndConics(unittest.TestCase):
+
+    def test_bezier_is_the_bernstein_sum(self):
+        control = [(0.0, 0.0), (10.0, 30.0), (30.0, -20.0), (40.0, 10.0)]
+        (seg,) = g.bezier(control)
+        self.assertEqual(seg.degree, 3)
+        for k in range(11):
+            u = k / 10
+            b = [math.comb(3, i) * u ** i * (1 - u) ** (3 - i) for i in range(4)]
+            expected = tuple(sum(w * p[axis] for w, p in zip(b, control)) for axis in (0, 1))
+            self.assertAlmostEqual(math.dist(seg.point_at(u), expected), 0.0, delta=1e-12)
+
+    def test_bezier_on_two_points_is_a_line(self):
+        self.assertEqual(g.bezier([(0.0, 0.0), (4.0, 1.0)]), [LineSeg(start=(0.0, 0.0), end=(4.0, 1.0))])
+
+    def test_bezier_refuses_too_few_points(self):
+        for control in ([], [(0, 0)], [(1, 1)] * 3):
+            with self.subTest(control=control), self.assertRaises(ValueError):
+                g.bezier(control)
+
+    def test_arches_have_the_measures_asked(self):
+        # at 90 degrees the axis goes up: the opening is at y = 2 + 25, from x = 1 - 20 to 1 + 20
+        for (seg,), kind in ((g.parabola(25.0, 40.0, vertex=(1.0, 2.0), angle=90), ParabolaSeg),
+                             (g.hyperbola(25.0, 40.0, 6.0, vertex=(1.0, 2.0), angle=90), HyperbolaSeg)):
+            with self.subTest(kind=kind):
+                self.assertIsInstance(seg, kind)
+                start, end = seg.endpoints()
+                self.assertAlmostEqual(math.dist(start, (21.0, 27.0)), 0.0, delta=1e-12)
+                self.assertAlmostEqual(math.dist(end, (-19.0, 27.0)), 0.0, delta=1e-12)
+                self.assertAlmostEqual(math.dist(seg.point_at(seg.t_range[1] / 2), (1.0, 2.0)), 0.0, delta=1e-12)
+
+    def test_hyperbola_tends_to_the_parabola(self):
+        (flat,), (limit,) = g.hyperbola(10.0, 40.0, 1e6), g.parabola(10.0, 40.0)
+        for k in range(9):
+            p = flat.point_at(flat.t_range[1] * k / 8)
+            self.assertAlmostEqual(math.dist(g.nearest_point([limit], p), p), 0.0, delta=1e-4)
+
+    def test_measures_not_positive_refused(self):
+        for build, measures in ((g.parabola, (0.0, 1.0)), (g.parabola, (1.0, -1.0)), (g.hyperbola, (1.0, 1.0, 0.0)),
+                                (g.hyperbola, (math.nan, 1.0, 1.0))):
+            with self.subTest(build=build.__name__, measures=measures), self.assertRaises(ValueError):
+                build(*measures)
+
+
+class TestRollingCirclesAndSpirals(unittest.TestCase):
+
+    def test_lengths_in_closed_form(self):
+        k = math.log(2.0) / TURN
+        cases = {
+            "cycloid, 8r an arch": (g.trochoid(6.0, 6.0, 2 * TURN), 96.0),
+            "epicycloid, 8(R + r)": (g.epitrochoid(12.0, 4.0, 4.0, TURN), 128.0),
+            "deltoid, 16r": (g.hypotrochoid(15.0, 5.0, 5.0, TURN), 80.0),
+            "archimedean": (g.archimedean_spiral(TURN, 10.0), (10 * math.sqrt(101) + math.asinh(10)) / 2),
+            "logarithmic": (g.logarithmic_spiral(5.0, 2.0, 2 * TURN), 5 * math.sqrt(1 + k * k) / k * 3),
+        }
+        for name, ((seg,), length) in cases.items():
+            with self.subTest(name):
+                self.assertIsInstance(seg, FormulaSeg)
+                self.assertAlmostEqual(g.segment_length(seg), length, delta=1e-8)
+
+    def test_trochoid_rolls_on_the_line_asked(self):
+        # the line goes up from (1, 2), the circle on its left; at the contact the point is 3 beyond the line
+        (seg,) = g.trochoid(4.0, 7.0, TURN, origin=(1.0, 2.0), angle=90)
+        self.assertAlmostEqual(math.dist(seg.endpoints()[0], (4.0, 2.0)), 0.0, delta=1e-12)
+        self.assertAlmostEqual(math.dist(seg.endpoints()[1], (4.0, 2.0 + 4 * TURN)), 0.0, delta=1e-12)
+
+    def test_around_a_centre_starts_at_the_angle_asked(self):
+        for (seg,), radius in ((g.epitrochoid(12.0, 4.0, 3.0, 1.0, center=(1.0, 2.0), angle=90), 13.0),
+                               (g.hypotrochoid(12.0, 4.0, 3.0, 1.0, center=(1.0, 2.0), angle=90), 11.0),
+                               (g.logarithmic_spiral(5.0, 2.0, 1.0, center=(1.0, 2.0), angle=90), 5.0)):
+            with self.subTest(radius=radius):
+                self.assertAlmostEqual(math.dist(seg.endpoints()[0], (1.0, 2.0 + radius)), 0.0, delta=1e-12)
+
+    def test_spirals_grow_as_said_every_turn(self):
+        (seg,) = g.archimedean_spiral(6.0, 3 * TURN, start=TURN)
+        self.assertEqual([round(math.hypot(*seg.point_at(k * TURN)), 9) for k in range(3)], [6.0, 12.0, 18.0])
+        (seg,) = g.logarithmic_spiral(3.0, 2.0, 3 * TURN)
+        self.assertEqual([round(math.hypot(*seg.point_at(k * TURN)), 9) for k in range(4)], [3.0, 6.0, 12.0, 24.0])
+
+    def test_a_closed_epicycloid_is_a_contour(self):
+        (cluster,) = topo.heal(topo.load_segments(g.epitrochoid(12.0, 4.0, 4.0, TURN))).faces().clusters
+        self.assertAlmostEqual(cluster.area, math.pi * 16 * 4 * 5, delta=1e-5)   # π·r²·(k + 1)(k + 2), k = R/r
+
+    def test_refused(self):
+        cases = {
+            "distance 0": (g.trochoid, 1.0, 0.0, 1.0),
+            "nothing walked": (g.trochoid, 1.0, 1.0, 0.0),
+            "endless": (g.epitrochoid, 3.0, 1.0, 1.0, math.inf),
+            "rolling circle as large as the fixed one": (g.hypotrochoid, 5.0, 5.0, 1.0, 1.0),
+            "a diameter": (g.hypotrochoid, 10.0, 5.0, 5.0, 1.0),
+            "negative turning angle": (g.archimedean_spiral, 1.0, -1.0),
+            "a circle": (g.logarithmic_spiral, 1.0, 1.0, 1.0),
+            "too large": (g.logarithmic_spiral, 1.0, 1e300, 1e4),
+        }
+        for name, (build, *measures) in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                build(*measures)
 
 
 if __name__ == "__main__":

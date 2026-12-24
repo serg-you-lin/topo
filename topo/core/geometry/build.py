@@ -5,19 +5,22 @@ Build shapes and curves as topo segments. Shapes are a closed loop, ready
 for `topo.load_segments`, with the arguments `contour_shape` returns (centre,
 length, width, angle): building and reading use the same measures, so
 `contour_shape(rectangle(...))` gives back the numbers passed. Curves are
-open pieces: the fillet between two ends, the graph of a polynomial, the
-involute, the clothoid. True curves, not polygonal; position angles in
-degrees, as for shapes.
+open pieces: an arc, a Bézier curve, an arch of parabola or hyperbola, the
+fillet between two ends, the graph of a polynomial, the involute, the path of
+a point of a rolling circle, the spirals, the clothoid. True curves, not
+polygonal; position angles in degrees, as for shapes, the parameter of a
+formula in radians.
 """
 
 from __future__ import annotations
 
 import math
-from typing import List, Sequence, Tuple
+from typing import Dict, List, Sequence, Tuple
 
+from ...precision import FLOAT_NOISE
 from ..primitives.spline import BSplineSeg
 from ..primitives.line import LineSeg
-from ..primitives.conics import CircleSeg, EllipseSeg
+from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from ..primitives.clothoid import ClothoidSeg
 from ..primitives.formula import FormulaSeg
 from .measure import unit_vector
@@ -29,6 +32,18 @@ def _place(points: Sequence[Point], center: Point, angle: float) -> List[Point]:
     """Rotate by `angle` degrees about the origin and translate to `center`."""
     c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
     return [(center[0] + x * c - y * s, center[1] + x * s + y * c) for x, y in points]
+
+
+def _positive(function: str, **measures: float) -> None:
+    for name, value in measures.items():
+        if not (value > 0 and math.isfinite(value)):
+            raise ValueError(f"{function}(): {name} must be positive, got {value}")
+
+
+def _bezier_segment(control: Sequence[Point]) -> BSplineSeg:
+    """The Bézier curve on `control` as a spline of one piece."""
+    n = len(control) - 1
+    return BSplineSeg(degree=n, control_points=list(control), knots=[0.0] * (n + 1) + [1.0] * (n + 1))
 
 
 def polygon(points: Sequence[Point]) -> List[LineSeg]:
@@ -45,6 +60,29 @@ def rectangle(length: float, width: float, *, center: Point = (0.0, 0.0), angle:
     """Rectangle of `length` × `width` centered at `center`, with the long side at `angle` degrees."""
     h, w = length / 2, width / 2
     return polygon(_place([(-h, -w), (h, -w), (h, w), (-h, w)], center, angle))
+
+
+def rounded_rectangle(length: float, width: float, radius: float, *, center: Point = (0.0, 0.0),
+                      angle: float = 0.0) -> list:
+    """
+    Rectangle of overall `length` × `width` with its four corners rounded by
+    arcs of `radius`, long side at `angle` degrees. Twice the radius is less
+    than both sides: at the limit the shape is a `stadium` or a `circle`.
+    """
+    _positive("rounded_rectangle", length=length, width=width, radius=radius)
+    if not 2 * radius < min(length, width):
+        raise ValueError(f"rounded_rectangle(): twice the radius ({radius}) must be less than both sides "
+                         f"({length} x {width}); at the limit use stadium() or circle()")
+    h, w, r, a = length / 2, width / 2, radius, math.radians(angle)
+    ends = _place([(-h + r, -w), (h - r, -w), (h, -w + r), (h, w - r),
+                   (h - r, w), (-h + r, w), (-h, w - r), (-h, -w + r)], center, angle)
+    centers = _place([(h - r, -w + r), (h - r, w - r), (-h + r, w - r), (-h + r, -w + r)], center, angle)
+    out: list = []
+    for k in range(4):
+        a0 = a + (k - 1) * math.pi / 2
+        out += [LineSeg(start=ends[2 * k], end=ends[2 * k + 1]),
+                CircleSeg(center=centers[k], radius=r, start_angle=a0, end_angle=a0 + math.pi / 2, ccw=True)]
+    return out
 
 
 def regular_polygon(sides: int, radius: float, *, center: Point = (0.0, 0.0), angle: float = 0.0) -> List[LineSeg]:
@@ -119,6 +157,71 @@ def right_triangle(leg_a: float, leg_b: float, *, start: Point = (0.0, 0.0), ang
     return polygon([tuple(start)] + _place([(leg_a, 0.0), (0.0, leg_b)], start, angle))
 
 
+def arc_through(start: Point, middle: Point, end: Point) -> List[CircleSeg]:
+    """The arc from `start` to `end` that passes through `middle`. The three
+    points distinct and not aligned."""
+    ux, uy = middle[0] - start[0], middle[1] - start[1]
+    vx, vy = end[0] - middle[0], end[1] - middle[1]
+    cross = ux * vy - uy * vx
+    # cross / chord is the distance of `middle` from the line through the ends
+    if not abs(cross) > FLOAT_NOISE * math.dist(start, end):
+        raise ValueError("arc_through(): the three points are aligned or two coincide, no circle passes through them")
+    # the turn at `middle` is half the sweep: inscribed angle
+    return [CircleSeg.from_ends(tuple(start), tuple(end), 2 * math.atan2(cross, ux * vx + uy * vy))]
+
+
+def arc_from_bulge(start: Point, end: Point, bulge: float) -> List[CircleSeg]:
+    """
+    The arc from `start` to `end` with the given `bulge`: its height over half
+    its chord, which is the tangent of a quarter of its sweep. Positive
+    counter-clockwise, negative clockwise; ±1 is half a turn. 0 is a straight
+    line, not an arc: refused.
+    """
+    if not math.isfinite(bulge):
+        raise ValueError(f"arc_from_bulge(): the bulge must be a finite number, got {bulge}")
+    if not abs(bulge) * math.dist(start, end) / 2 > FLOAT_NOISE:
+        raise ValueError("arc_from_bulge(): the ends coincide or the bulge is 0: no arc")
+    return [CircleSeg.from_ends(tuple(start), tuple(end), 4 * math.atan(bulge))]
+
+
+def bezier(control_points: Sequence[Point]) -> list:
+    """The Bézier curve on `control_points`, from the first to the last: a
+    `BSplineSeg` of degree one less than their number, a `LineSeg` on two."""
+    control = [tuple(p) for p in control_points]
+    if len(control) < 2 or all(p == control[0] for p in control):
+        raise ValueError("bezier(): needs at least 2 control points, not all coincident")
+    if len(control) == 2:
+        return [LineSeg(start=control[0], end=control[1])]
+    return [_bezier_segment(control)]
+
+
+def parabola(length: float, width: float, *, vertex: Point = (0.0, 0.0), angle: float = 0.0) -> List[ParabolaSeg]:
+    """
+    The arch of parabola `length` deep along its axis and `width` wide at the
+    opening, symmetric about the axis, which leaves `vertex` at `angle` degrees
+    towards the opening.
+    """
+    _positive("parabola", length=length, width=width)
+    (focus,) = _place([(width * width / (16 * length), 0.0)], vertex, angle)
+    return [ParabolaSeg(tuple(vertex), focus, -width / 2, width / 2)]
+
+
+def hyperbola(length: float, width: float, semi_axis: float, *, vertex: Point = (0.0, 0.0),
+              angle: float = 0.0) -> List[HyperbolaSeg]:
+    """
+    The arch of one branch of hyperbola, measured as `parabola`: `length` deep,
+    `width` wide at the opening, the axis from `vertex` at `angle` degrees.
+    `semi_axis` is the distance from the centre to the vertex: the larger it
+    is, the nearer the arch is to the parabola.
+    """
+    _positive("hyperbola", length=length, width=width, semi_axis=semi_axis)
+    # cosh(s) = 1 + length / semi_axis, written so that a small ratio keeps its digits
+    s = 2 * math.asinh(math.sqrt(length / (2 * semi_axis)))
+    (center,) = _place([(-semi_axis, 0.0)], vertex, angle)
+    axis = (vertex[0] - center[0], vertex[1] - center[1])
+    return [HyperbolaSeg(center, axis, width / 2 / math.sinh(s) / semi_axis, -s, s)]
+
+
 def _direction_argument(v: Point, name: str, function: str = "blend") -> Point:
     u = unit_vector(v)
     if u is None:
@@ -149,8 +252,7 @@ def blend(start: Point, start_direction: Point, end: Point, end_direction: Point
                    (p1[0] - 2 * h * vx, p1[1] - 2 * h * vy), (p1[0] - h * vx, p1[1] - h * vy), p1]
     else:
         raise ValueError(f"blend(): continuity is 1 (tangent) or 2 (curvature), got {continuity}")
-    degree = len(control) - 1
-    return [BSplineSeg(degree=degree, control_points=control, knots=[0.0] * (degree + 1) + [1.0] * (degree + 1))]
+    return [_bezier_segment(control)]
 
 
 def polynomial(coefficients: Sequence[float], x_from: float, x_to: float) -> list:
@@ -174,7 +276,7 @@ def polynomial(coefficients: Sequence[float], x_from: float, x_to: float) -> lis
     # from the power basis to the Bernstein one: y_i = Σ_{j ≤ i} C(i, j) / C(n, j) · b_j
     ys = [sum(math.comb(i, j) / math.comb(n, j) * b[j] for j in range(i + 1)) for i in range(n + 1)]
     control = [(x_from + w * i / n, ys[i]) for i in range(n + 1)]
-    return [BSplineSeg(degree=n, control_points=control, knots=[0.0] * (n + 1) + [1.0] * (n + 1))]
+    return [_bezier_segment(control)]
 
 
 def involute(base_radius: float, end: float, *, start: float = 0.0, center: Point = (0.0, 0.0),
@@ -189,6 +291,96 @@ def involute(base_radius: float, end: float, *, start: float = 0.0, center: Poin
         raise ValueError(f"involute(): base_radius must be positive, got {base_radius}")
     seg = FormulaSeg("r*(cos(t) + t*sin(t))", "r*(sin(t) - t*cos(t))", start, end, params={"r": base_radius})
     return [seg.rotated(math.radians(angle)).translated(*center)]
+
+
+def _formula(function: str, x: str, y: str, start: float, end: float, params: Dict[str, float], at: Point,
+             angle: float) -> List[FormulaSeg]:
+    if not (math.isfinite(start) and math.isfinite(end) and start != end):
+        raise ValueError(f"{function}(): needs two different finite parameters, got {start} and {end}")
+    try:
+        seg = FormulaSeg(x, y, start, end, params=params)
+    except OverflowError as exc:
+        raise ValueError(f"{function}(): the curve is too large at the ends of [{start}, {end}]") from exc
+    return [seg.rotated(math.radians(angle)).translated(*at)]
+
+
+def trochoid(radius: float, distance: float, end: float, *, start: float = 0.0, origin: Point = (0.0, 0.0),
+             angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    The path of a point at `distance` from the centre of a circle of `radius`
+    that rolls on a line, for the rolling angle from `start` to `end`
+    (radians). The line passes through `origin` at `angle` degrees, the circle
+    on its left; at rolling angle 0 it touches it in `origin`, the point on the
+    side of the contact. `distance` = `radius` is the cycloid; greater, the
+    path loops. x = r·t − d·sin t, y = r − d·cos t.
+    """
+    _positive("trochoid", radius=radius, distance=distance)
+    return _formula("trochoid", "r*t - d*sin(t)", "r - d*cos(t)", start, end, {"r": radius, "d": distance},
+                    origin, angle)
+
+
+def epitrochoid(fixed_radius: float, rolling_radius: float, distance: float, end: float, *, start: float = 0.0,
+                center: Point = (0.0, 0.0), angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    The path of a point at `distance` from the centre of a circle of
+    `rolling_radius` that rolls outside the circle of `fixed_radius` at
+    `center`, while the line of the two centres turns from `start` to `end`
+    (radians). At 0 the circles touch at `angle` degrees, the point on the side
+    of the contact. `distance` = `rolling_radius` is the epicycloid. It closes
+    after as many turns as the denominator of fixed / rolling in lowest terms.
+    x = (R + r)·cos t − d·cos((R + r)/r·t), y = (R + r)·sin t − d·sin((R + r)/r·t).
+    """
+    _positive("epitrochoid", fixed_radius=fixed_radius, rolling_radius=rolling_radius, distance=distance)
+    return _formula("epitrochoid", "(R + r)*cos(t) - d*cos((R + r)/r*t)", "(R + r)*sin(t) - d*sin((R + r)/r*t)",
+                    start, end, {"R": fixed_radius, "r": rolling_radius, "d": distance}, center, angle)
+
+
+def hypotrochoid(fixed_radius: float, rolling_radius: float, distance: float, end: float, *, start: float = 0.0,
+                 center: Point = (0.0, 0.0), angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    As `epitrochoid`, with the circle rolling inside the fixed one, so smaller
+    than it. `distance` = `rolling_radius` is the hypocycloid; with the fixed
+    radius twice the rolling one that is a diameter, a straight line: refused.
+    x = (R − r)·cos t + d·cos((R − r)/r·t), y = (R − r)·sin t − d·sin((R − r)/r·t).
+    """
+    _positive("hypotrochoid", fixed_radius=fixed_radius, rolling_radius=rolling_radius, distance=distance)
+    if not rolling_radius < fixed_radius:
+        raise ValueError(f"hypotrochoid(): the rolling circle ({rolling_radius}) must be smaller than "
+                         f"the fixed one ({fixed_radius})")
+    if fixed_radius == 2 * rolling_radius and distance == rolling_radius:
+        raise ValueError("hypotrochoid(): a point of the rim, rolling in a circle of twice its radius, runs back "
+                         "and forth on a diameter: a straight line")
+    return _formula("hypotrochoid", "(R - r)*cos(t) + d*cos((R - r)/r*t)", "(R - r)*sin(t) - d*sin((R - r)/r*t)",
+                    start, end, {"R": fixed_radius, "r": rolling_radius, "d": distance}, center, angle)
+
+
+def archimedean_spiral(pitch: float, end: float, *, start: float = 0.0, center: Point = (0.0, 0.0),
+                       angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    The spiral around `center` whose radius grows by `pitch` every turn,
+    counter-clockwise from the turning angle `start` to `end` (radians, >= 0),
+    measured from the direction at `angle` degrees. radius = pitch·t / 2π.
+    """
+    _positive("archimedean_spiral", pitch=pitch)
+    if start < 0 or end < 0:
+        raise ValueError(f"archimedean_spiral(): start and end must be >= 0, got {start} and {end}")
+    return _formula("archimedean_spiral", "p*t/(2*pi)*cos(t)", "p*t/(2*pi)*sin(t)", start, end, {"p": pitch},
+                    center, angle)
+
+
+def logarithmic_spiral(radius: float, growth: float, end: float, *, start: float = 0.0,
+                       center: Point = (0.0, 0.0), angle: float = 0.0) -> List[FormulaSeg]:
+    """
+    The spiral around `center` whose radius is multiplied by `growth` every
+    turn (less than 1, it winds inwards; 1 is a circle, refused),
+    counter-clockwise from the turning angle `start` to `end` (radians). At
+    turning angle 0 it is at `radius`, in the direction at `angle` degrees.
+    """
+    _positive("logarithmic_spiral", radius=radius, growth=growth)
+    if growth == 1:
+        raise ValueError("logarithmic_spiral(): growth 1 is a circle")
+    return _formula("logarithmic_spiral", "r*exp(k*t)*cos(t)", "r*exp(k*t)*sin(t)", start, end,
+                    {"r": radius, "k": math.log(growth) / (2 * math.pi)}, center, angle)
 
 
 def clothoid(a: float, length: float, *, start: Point = (0.0, 0.0), angle: float = 0.0,
