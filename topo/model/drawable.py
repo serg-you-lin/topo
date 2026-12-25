@@ -26,13 +26,14 @@ def as_result(item) -> Result:
 
     - a `Document`: every edge a curve in `loose`, with its role and its style,
       and its texts;
+    - a `Network` (what `heal()` returns): the repaired edges and those it set aside,
+      each a curve in `loose`, its texts, and its errors if it has any;
     - a primitive, an `Edge`, a curve (`Contour`, `ClosedCurve`, `OpenCurve`), or
       a list of these, lists inside it included: each a curve in `loose`, a bare
       primitive with role `unknown`;
     - a `Cluster`, alone or in the list: in `clusters`.
 
-    The result has no `reading` and no errors: whether it is valid is a question
-    about a reading. The curves are the caller's own, not copies. Raises
+    The result has no `reading`, and only a `Network` can make it invalid. The curves are the caller's own, not copies. Raises
     `TypeError` for anything else.
     """
     if isinstance(item, Result):
@@ -41,6 +42,11 @@ def as_result(item) -> Result:
         return Result([], source_file=item.source_path, source_format=item.source_format,
                       warnings=list(item.warnings), notes=list(item.notes),
                       loose=[_edge_curve(e) for e in item.edges], texts=list(item.texts))
+    from ..core.readings.network import Network     # it imports the model
+    if isinstance(item, Network):
+        return Result([], source_file=item.source_file, source_format=item.source_format, max_gap=item.max_gap,
+                      warnings=list(item.warnings), notes=list(item.notes), errors=list(item.errors),
+                      loose=[_edge_curve(e) for e in item.edges + item.set_aside], texts=list(item._texts))
     clusters: List[Cluster] = []
     loose: list = []
     _collect(item, clusters, loose)
@@ -65,5 +71,5 @@ def _collect(item, clusters: list, loose: list) -> None:
         for one in item:
             _collect(one, clusters, loose)
     else:
-        raise TypeError(f"nothing to draw in a {type(item).__name__}: a Result, a Document, a Cluster, a curve, "
-                        "an Edge, a primitive, or a list of the last four")
+        raise TypeError(f"nothing to draw in a {type(item).__name__}: a Result, a Document, a Network, a Cluster, "
+                        "a curve, an Edge, a primitive, or a list of the last four")

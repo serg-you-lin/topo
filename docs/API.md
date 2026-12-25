@@ -1600,7 +1600,7 @@ a chord that divides it) do not go through here: they are facts of the contour.
 
 ```python
 topo.experimental.to_view_model(
-    result: Result,
+    result: Result | Document | Network | bare geometry,
     tolerance=SAME_POINT,              # topo.precision, 0.001
     include_loose=True,
     include_texts=True,
@@ -1626,6 +1626,9 @@ vm["clusters"][0]["features"]     # {"marks": [{"role": "mark", "points": [...],
 vm["palette"]                  # {"outer": "#00ff00", ...} + the roles that role_styles colours
 ```
 
+**Bare geometry** goes in the place of a `Result`, the same things as in `topo_dxf.to_dxf`: a `Document`, a `Network`,
+primitives, edges, curves, a `Cluster`. It is all in `loose`, and `bbox` is the box of all of it.
+
 It does not mutate `result`, does not raise on an invalid `result` (the dict comes back with
 `is_valid=False`).
 
@@ -1633,7 +1636,7 @@ It does not mutate `result`, does not raise on an invalid `result` (the dict com
 
 ```python
 topo.experimental.to_svg(
-    result: Result,
+    result: Result | Document | Network | bare geometry,
     tolerance=SAME_POINT,              # topo.precision, 0.001
     include_loose=True,
     include_texts=True,
@@ -1669,6 +1672,9 @@ An invalid `result` is drawn all the same. `allow_invalid=False` →
 
 ```python
 topo.experimental.save_svg(result, "result.svg")
+topo.experimental.save_svg(doc, "as_read.svg")                       # no heal(), no reading
+topo.experimental.save_svg(topo.heal(doc), "as_repaired.svg")        # no reading
+topo.experimental.save_svg(topo.geometry.involute(20, 3), "curve.svg")
 ```
 
 ---
@@ -2198,14 +2204,17 @@ entities from the source; the header says millimetres (`$INSUNITS` 4,
 `$MEASUREMENT` 1), the unit topo works in. The texts come from `result.texts`.
 
 **Bare geometry** goes in the place of a `Result`, to look at something without reading it: a
-`Document` (every edge as the adapter read it, before `heal()`, and its texts), a primitive, an `Edge`, a curve, a
+`Document` (every edge as the adapter read it, before `heal()`, and its texts), a `Network` (the edges as
+`heal()` repaired them, before `faces()` or `outlines()`), a primitive, an `Edge`, a curve, a
 `Contour`, a `Cluster`, or a list of these, lists inside it included. Nothing is closed, joined or judged:
 one entity per primitive, or per curve. A bare primitive has role `unknown`; every role goes on the layer of its own
-name (`outer`, `inner`, `unknown`), without the old default names below and their warning. `allow_invalid` does not
-concern it.
+name (`outer`, `inner`, `unknown`), without the old default names below and their warning. `allow_invalid`
+concerns a `Result` and a `Network`; the rest is never invalid.
 
 ```python
-topo_dxf.to_dxf(topo_dxf.load_dxf("part.dxf")).saveas("as_read.dxf")
+doc = topo_dxf.load_dxf("part.dxf")
+topo_dxf.to_dxf(doc).saveas("as_read.dxf")
+topo_dxf.to_dxf(topo.heal(doc, max_gap=0.05)).saveas("as_repaired.dxf")
 topo_dxf.to_dxf(topo.geometry.involute(20, 1.5) + topo.geometry.circle(20)).saveas("curve.dxf")
 ```
 

@@ -30,6 +30,7 @@ from .layers import (
 )
 
 if TYPE_CHECKING:
+    from topo import Network
     from topo.model import Curve, Edge
     from topo.primitives import MathSeg
 
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 # --- Public API ---
 
 def to_dxf(
-    result: Union[Result, Document, Cluster, Curve, Edge, MathSeg, Sequence],
+    result: Union[Result, Document, Network, Cluster, Curve, Edge, MathSeg, Sequence],
     *, filter_cluster: Optional[Callable[[Cluster], bool]] = None,
     include_texts: bool = True,
     include_loose: bool = True,
@@ -51,10 +52,10 @@ def to_dxf(
     Creates a new DXF document (R2010) and materializes the Result in it.
 
     Bare geometry is drawn too, with no reading in between: a `Document` as the
-    adapter read it, primitives (any list of them, as the constructors of
+    adapter read it, the `Network` of `heal()` as it was repaired, primitives (any list of them, as the constructors of
     `topo.geometry` return), an `Edge`, a curve, a `Contour`, a `Cluster`. A bare
     primitive has role `unknown`; every role goes on the layer of its own name.
-    Its validity is nobody's question: `allow_invalid` concerns a `Result`.
+    `allow_invalid` concerns a `Result` and a `Network`: the rest is never invalid.
 
     Iterates the model's clusters and writes the pure segments of every
     contour/hole. It reads no existing DXF entities: the header says mm, the

@@ -22,14 +22,21 @@ must flip Y (`to_svg` does).
 from __future__ import annotations
 
 from ..precision import SAME_POINT
-from typing import Mapping, Optional
+from typing import TYPE_CHECKING, Mapping, Optional, Sequence, Union
 
-from ..model import Result, RoleStyle, feature_closed, role_style
+from ..model import Result, RoleStyle, as_result, feature_closed, role_style
 from ..model.overlay import _feature_contours
 from ..model.role import ContourRole, feature_role, role_str as _role_str
 from ..core.geometry.measure import track_points
+from ..core.geometry.rings import ring_bbox
 from ..core.geometry.shapely_polygons import build_polygon, curve_polygon
 from ..core.primitives.mathseg import DEFAULT_TOLERANCE
+
+if TYPE_CHECKING:
+    from ..core.primitives.mathseg import MathSeg
+    from ..core.readings.network import Network
+    from ..model import Cluster, Curve, Document, Edge
+
 
 def _color(role, role_styles: Mapping[str, RoleStyle]) -> str:
     """CSS hex of a role: topo's palette with the caller's map on top
@@ -119,8 +126,9 @@ def _text_entry(text) -> dict:
     }
 
 
-def _bbox_of(clusters) -> Optional[list]:
+def _bbox_of(clusters, curves=()) -> Optional[list]:
     boxes = [p.outer.bbox for p in clusters if p.outer is not None and p.outer.segments]
+    boxes += [ring_bbox(c.segments) for c in curves if c.segments]
     if not boxes:
         return None
     return [
@@ -132,7 +140,7 @@ def _bbox_of(clusters) -> Optional[list]:
 
 
 def to_view_model(
-    result: Result,
+    result: Union[Result, Document, Network, Cluster, Curve, Edge, MathSeg, Sequence],
     tolerance: float = SAME_POINT,
     include_loose: bool = True,
     include_texts: bool = True,
@@ -141,7 +149,11 @@ def to_view_model(
     """`Result` → JSON-ready dictionary with the geometry of every feature.
 
     Args:
-        result:              the `Result` to serialize.
+        result:              the `Result` to serialize, or bare geometry, with no
+                             reading in between: a `Document`, the `Network` of
+                             `heal()`, primitives, edges, curves, a `Cluster`
+                             (`topo.model.as_result`). It comes out in `loose`,
+                             and `bbox` is the box of all of it.
         tolerance:           discretization tolerance for arcs/circles/splines of
                              open traces (closed traces use the polygon already
                              discretized at load).
@@ -154,6 +166,8 @@ def to_view_model(
     returns the dictionary anyway with `is_valid=False` and the parts that exist
     (useful for debugging a file that does not heal)."""
     role_styles = dict(role_styles or {})
+    bare = not isinstance(result, Result)
+    result = as_result(result)
     parts_out = []
     for cluster in result.clusters:
         parts_out.append({
@@ -171,7 +185,7 @@ def to_view_model(
         "source_file": result.source_file,
         "is_valid":    result.is_valid,
         "cluster_count":  len(result.clusters),
-        "bbox":        _bbox_of(result.clusters),
+        "bbox":        _bbox_of(result.clusters, result.loose if bare and include_loose else ()),
         "warnings":    list(result.warnings),
         "errors":      list(result.errors),
         "clusters":       parts_out,

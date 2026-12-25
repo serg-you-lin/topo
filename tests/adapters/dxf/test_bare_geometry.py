@@ -55,6 +55,25 @@ class TestBareGeometry(unittest.TestCase):
         self.assertEqual(written(doc), {("LWPOLYLINE", "unknown"): 3, ("TEXT", "Annotation"): 1})
         self.assertEqual(len(doc.edges), 3)
 
+    def test_a_network_as_it_was_repaired(self):
+        doc = topo.load_segments([LINE, LINE, LineSeg((31, 10), (50, 0))])
+        doc.edges.append(Edge.of(LineSeg((0, 20), (9, 20)), "axis"))
+        doc.texts.append(topo.Text((5, 5), "A"))
+        network = topo.heal(doc, max_gap=2)
+        # the copy is gone, the gap is closed, what heal() set aside is there
+        got = written(network)
+        self.assertEqual(got[("LWPOLYLINE", "axis")], 1)
+        self.assertEqual(got[("TEXT", "Annotation")], 1)
+        self.assertEqual(sum(got.values()), len(network.edges) + len(network.set_aside) + 1)
+        self.assertLess(len(network.edges), 3 + 1)
+
+    def test_a_network_with_errors_is_refused_on_request(self):
+        network = topo.heal(topo.load_segments([]))
+        self.assertFalse(network.is_valid)
+        self.assertEqual(written(network), {})
+        with self.assertRaises(ValueError):
+            topo_dxf.to_dxf(network, allow_invalid=False)
+
     def test_the_dashes_of_the_source_are_kept(self):
         dashed = Edge.of(LINE, "unknown", style=EdgeStyle(linetype="DASHED"))
         (entity,) = topo_dxf.to_dxf([dashed]).modelspace()

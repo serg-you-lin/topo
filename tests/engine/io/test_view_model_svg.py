@@ -49,6 +49,40 @@ def _result(path):
     return result
 
 
+class TestBareGeometry(unittest.TestCase):
+    """The same things `to_dxf` takes, with no reading in between."""
+
+    SHAPE = topo.geometry.rectangle(20, 10) + topo.geometry.circle(3, center=(40, 0))
+
+    def _items(self):
+        doc = topo.load_segments(self.SHAPE, role="axis")
+        return {"segments": self.SHAPE, "document": doc, "network": topo.heal(doc, is_structural=lambda role: True),
+                "edges": doc.edges, "curve": topo.model.ClosedCurve("axis", self.SHAPE[4:])}
+
+    def test_every_curve_is_drawn_and_in_the_frame(self):
+        for name, item in self._items().items():
+            with self.subTest(name):
+                vm = topo.experimental.to_view_model(item)
+                count = 1 if name == "curve" else 5
+                self.assertEqual((vm["clusters"], len(vm["loose"]), vm["is_valid"]), ([], count, True))
+                self.assertEqual({e["role"] for e in vm["loose"]}, {"unknown" if name == "segments" else "axis"})
+                self.assertEqual(vm["bbox"], [37, -3, 43, 3] if name == "curve" else [-10, -5, 43, 5])
+                root = ET.fromstring(topo.experimental.to_svg(item))
+                drawn = [e for e in root.iter() if e.tag.rsplit("}")[-1] in ("polyline", "polygon", "circle")]
+                self.assertEqual(len(drawn), count)
+
+    def test_a_curve_beside_a_cluster_is_in_the_frame(self):
+        (cluster,) = topo.heal(topo.load_segments(topo.geometry.rectangle(20, 10))).faces().clusters
+        vm = topo.experimental.to_view_model([cluster, topo.geometry.circle(3, center=(40, 0))])
+        self.assertEqual((len(vm["clusters"]), len(vm["loose"]), vm["bbox"]), (1, 1, [-10, -5, 43, 5]))
+
+    def test_refused_like_a_result(self):
+        with self.assertRaises(ValueError):
+            topo.experimental.to_svg(topo.heal(topo.load_segments([])), allow_invalid=False)
+        with self.assertRaises(TypeError):
+            topo.experimental.to_svg("part.dxf")
+
+
 class TestViewModel(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

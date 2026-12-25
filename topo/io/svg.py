@@ -16,10 +16,15 @@ from __future__ import annotations
 
 from ..precision import SAME_POINT
 import html
-from typing import Mapping, Optional
+from typing import TYPE_CHECKING, Mapping, Optional, Sequence, Union
 
-from ..model import Result, RoleStyle
+from ..model import Result, RoleStyle, as_result
 from .view_model import to_view_model
+
+if TYPE_CHECKING:
+    from ..core.primitives.mathseg import MathSeg
+    from ..core.readings.network import Network
+    from ..model import Cluster, Curve, Document, Edge
 
 
 def _fmt(pts) -> str:
@@ -45,7 +50,7 @@ def _shape(entry: dict, stroke_w: float, true_circles: bool) -> str:
 
 
 def to_svg(
-    result: Result,
+    result: Union[Result, Document, Network, Cluster, Curve, Edge, MathSeg, Sequence],
     tolerance: float = SAME_POINT,
     include_loose: bool = True,
     include_texts: bool = True,
@@ -58,7 +63,9 @@ def to_svg(
     allow_invalid: bool = True,
     role_styles: Optional[Mapping[str, RoleStyle]] = None,
 ) -> str:
-    """`Result` → complete SVG string (`<svg>…</svg>`).
+    """`Result` → complete SVG string (`<svg>…</svg>`). Bare geometry too, with no
+    reading in between: a `Document`, the `Network` of `heal()`, primitives,
+    edges, curves, a `Cluster`, or a list of the last four.
 
     Args:
         tolerance:           discretization of arcs/splines in open traces.
@@ -89,10 +96,10 @@ def to_svg(
     An invalid `result` is drawn anyway (empty or with `loose` only);
     `allow_invalid=False` → `ValueError`, for whoever delivers to a machine (same
     contract as every exporter)."""
-    if not result.is_valid and not allow_invalid:
+    if not allow_invalid and not as_result(result).is_valid:
         raise ValueError(
             "to_svg(): the Result is not valid, no output. "
-            + " ".join(result.errors)
+            + " ".join(as_result(result).errors)
         )
     cam = units == "mm"
     if cam:
@@ -170,7 +177,7 @@ def to_svg(
     return "\n".join(s for s in out if s)
 
 
-def save_svg(result: Result, path: str, **kwargs) -> None:
+def save_svg(result: Union[Result, Document, Network, Cluster, Curve, Edge, MathSeg, Sequence], path: str, **kwargs) -> None:
     """Write `to_svg(result, **kwargs)` to a file."""
     with open(path, "w", encoding="utf-8") as f:
         f.write(to_svg(result, **kwargs))
