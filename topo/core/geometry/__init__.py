@@ -11,7 +11,7 @@ Public (below):
                       arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial, involute, trochoid, epitrochoid, hypotrochoid,
                       archimedean_spiral, logarithmic_spiral, clothoid, and in place of a corner
                       arc_corner, blend_corner, clothoid_corner
-    shape.py          shape of a closed contour
+    shape.py          shape of a closed contour; the smallest rectangle around any primitives
     concentric.py     concentric circles; arcs around a circle
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
     regions.py        which way a contour runs, its corners; direction of a primitive at a point; point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
@@ -51,7 +51,7 @@ from .build import (polygon, rectangle, rounded_rectangle, regular_polygon, circ
                     triangle, right_triangle, arc_through, arc_from_bulge, bezier, parabola, hyperbola, blend, polynomial,
                     involute, trochoid, epitrochoid, hypotrochoid, archimedean_spiral, logarithmic_spiral,
                     clothoid, arc_corner, blend_corner, clothoid_corner)
-from .shape import contour_shape, ContourShape, ShapeKind
+from .shape import contour_shape, ContourShape, ShapeKind, oriented_bbox, OrientedBox
 from .concentric import (
     concentric_groups, ConcentricGroup,
     arcs_around, ArcAround,
@@ -80,7 +80,7 @@ __all__ = [
     "blend", "polynomial", "involute", "trochoid", "epitrochoid", "hypotrochoid",
     "archimedean_spiral", "logarithmic_spiral", "clothoid",
     "arc_corner", "blend_corner", "clothoid_corner",
-    "contour_shape", "ContourShape", "ShapeKind",
+    "contour_shape", "ContourShape", "ShapeKind", "oriented_bbox", "OrientedBox",
     "concentric_groups", "ConcentricGroup",
     "arcs_around", "ArcAround",
     "splits_contour", "bridged_runs", "CollinearRun", "dash_line", "group_collinear_lines",

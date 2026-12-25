@@ -80,6 +80,8 @@ DATA = {
     'topo.geometry.ellipse': ('length', 'width'),
     'topo.geometry.stadium': ('length', 'width'),
     'topo.geometry.contour_shape': ('item',),
+    'topo.geometry.oriented_bbox': ('segments',),
+    'topo.geometry.OrientedBox': ('center', 'length', 'width', 'angle'),
     'topo.geometry.ContourShape': ('kind', 'center', 'length', 'width', 'angle', 'sides'),
     'topo.geometry.concentric_groups': ('items',),
     'topo.geometry.ConcentricGroup': ('center', 'items', 'shapes'),

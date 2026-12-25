@@ -12,13 +12,14 @@ circle) are in `concentric.py`.
 
 from __future__ import annotations
 
-from ...precision import ANGLE_BRACKET_DEG
+from ...precision import ANGLE_BRACKET_DEG, FLOAT_NOISE
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
-from typing import Optional, Tuple
+from typing import Optional, Sequence, Tuple
 
-from shapely.geometry import Polygon
+import numpy as np
+from shapely.geometry import MultiPoint, Polygon
 
 from .measure import Reach, chord_angle_deg, segment_length, SAME_POINT
 from .numeric import golden_min
@@ -264,6 +265,89 @@ def _extent_along(reaches, direction) -> float:
     return max(hi for _lo, hi in spans) - min(lo for lo, _hi in spans)
 
 
+
+
+# --- The smallest rectangle around any primitives ---
+
+@dataclass(frozen=True)
+class OrientedBox:
+    """A rectangle at any angle: `center`, `length` >= `width`, and `angle`, the
+    degrees in [0, 180) of the long side. The arguments of `rectangle`."""
+    center: Point
+    length: float
+    width: float
+    angle: float
+
+
+def oriented_bbox(segments: Sequence) -> OrientedBox:
+    """
+    The rectangle of smallest area around the primitives `segments` (a ring,
+    an open chain, or loose pieces), at whatever angle: its sides touch the
+    true curves, not a polyline. Where several are equally small (a circle, an
+    equilateral triangle) the one with the smallest angle. A straight line
+    has a box of width 0. Raises `ValueError` if `segments` is empty.
+    """
+    segments = list(segments)
+    if not segments:
+        raise ValueError("oriented_bbox(): `segments` is empty")
+    # around its own start: far from the origin an area loses its digits
+    ox, oy = segment_endpoints(segments[0])[0]
+    segments = [s.translated(-ox, -oy) for s in segments]
+    reaches = [Reach(s) for s in segments]
+
+    def area(t):
+        return _extent_along(reaches, _angle_direction(t)) * _extent_along(reaches, _angle_direction(t + math.pi / 2))
+
+    curved = not all(isinstance(s, LineSeg) for s in segments)
+    points = [p for s in segments for p in s.discretize()]
+    around = MultiPoint(points).convex_hull
+    hull = np.array(around.exterior.coords if around.geom_type == "Polygon" else around.coords)
+    size = float(np.ptp(hull, axis=0).max())
+    # the smallest rectangle around a polygon has a side along one of its edges
+    edges = np.diff(hull, axis=0)
+    angles = np.unique(np.append(np.arctan2(edges[:, 1], edges[:, 0]) % (math.pi / 2), 0.0))
+    if curved:    # opposite sides give the same angle but for the noise: once, or there is nothing between the two
+        angles = angles[np.append(True, np.diff(angles) > FLOAT_NOISE)]
+    areas = (np.ptp(hull @ np.array([np.cos(angles), np.sin(angles)]), axis=0)
+             * np.ptp(hull @ np.array([-np.sin(angles), np.cos(angles)]), axis=0))
+    # the polygon of a curve is up to a sagitta inside it, on each of the four sides
+    low = np.flatnonzero(areas <= areas.min() + 4 * size * (SAME_POINT if curved else FLOAT_NOISE))
+    thetas = [0.0] + [float(angles[i]) for i in low]
+    if curved:
+        thetas = [0.0]
+        for run in np.split(low, np.flatnonzero(np.diff(low) > 1) + 1):
+            thetas += _lowest_between(area, float(angles[run[0] - 1] if run[0] else angles[-1] - math.pi / 2),
+                                      float(angles[run[-1] + 1] if run[-1] + 1 < len(angles) else math.pi / 2),
+                                      [float(angles[i]) for i in run])
+    boxes = [_box_at(reaches, theta) for theta in thetas]
+    smallest = min(b.length * b.width for b in boxes)
+    best = min((b for b in boxes if b.length * b.width <= smallest + (FLOAT_NOISE * size) ** 2), key=lambda b: b.angle)
+    return replace(best, center=(best.center[0] + ox, best.center[1] + oy))
+
+
+def _lowest_between(area, lo: float, hi: float, angles: list) -> list:
+    """Where `area` is lowest between `lo` and `hi`: the best of a few of the
+    `angles` between them, and the bottom of the well around it."""
+    tried = angles[::max(1, len(angles) // 16)]
+    values = [area(t) for t in tried]
+    k = values.index(min(values))
+    t, _ = golden_min(area, tried[k - 1] if k else lo, tried[k + 1] if k + 1 < len(tried) else hi, iterations=40)
+    return [tried[k], t]
+
+
+def _box_at(reaches, theta: float) -> OrientedBox:
+    (ux, uy) = _angle_direction(theta)
+    spans = [[r(d) for r in reaches] for d in ((ux, uy), (-uy, ux))]
+    (a0, a1), (b0, b1) = ((min(lo for lo, _ in s), max(hi for _, hi in s)) for s in spans)
+    a, b = (a0 + a1) / 2, (b0 + b1) / 2
+    center = (a * ux - b * uy, a * uy + b * ux)
+    length, width, angle = a1 - a0, b1 - b0, math.degrees(theta) % 180
+    if abs(length - width) <= FLOAT_NOISE:
+        angle %= 90
+    elif width > length:
+        length, width, angle = width, length, (angle + 90) % 180
+    # a hair below the half turn is 0, not 180
+    return OrientedBox(center, length, width, 0.0 if 180 - angle <= FLOAT_NOISE else angle)
 
 
 def _angle_diff(a: float, b: float) -> float:

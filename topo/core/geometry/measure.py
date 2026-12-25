@@ -151,6 +151,7 @@ class Reach:
 
     def __init__(self, segment):
         self.segment = segment
+        self._samples = None    # (parameters, points) of a formula, taken once
 
     def __call__(self, direction: Point) -> Tuple[float, float]:
         dx, dy = direction
@@ -181,10 +182,27 @@ class Reach:
         if isinstance(segment, (ParabolaSeg, HyperbolaSeg)):
             return self._conic(dot, dx, dy)
         if isinstance(segment, MathSeg):
-            # a formula: on the polygon within SAME_POINT
-            values = [dot(p) for p in segment.discretize(tolerance=SAME_POINT)]
-            return min(values), max(values)
+            return self._formula(dot)
         raise TypeError(f"unsupported primitive: {type(segment).__name__}")
+
+    def _formula(self, dot) -> Tuple[float, float]:
+        """The extremes of any curve given by a formula: the parameter sampled as finely
+        as its polygon within `SAME_POINT`, then golden section around the winner."""
+        at = self.segment.point_at
+        if self._samples is None:
+            t0, t1 = self.segment.t_range
+            n = max(len(self.segment.discretize(tolerance=SAME_POINT)) - 1, 2)
+            ts = [t0 + (t1 - t0) * i / n for i in range(n + 1)]
+            self._samples = ts, [at(t) for t in ts]
+        ts, points = self._samples
+        values = [dot(p) for p in points]
+        out = []
+        for sign in (1.0, -1.0):
+            i = max(range(len(ts)), key=lambda j: sign * values[j])
+            _t, refined = golden_min(lambda u: -sign * dot(at(u)), ts[max(i - 1, 0)], ts[min(i + 1, len(ts) - 1)],
+                                     iterations=40)
+            out.append(sign * max(sign * values[i], -refined))
+        return out[1], out[0]
 
     def _conic(self, dot, dx: float, dy: float) -> Tuple[float, float]:
         """Parabola: p·d = V·d + s·(n·d) + s²/(4f)·(u·d), extreme at s = −2f·(n·d)/(u·d).

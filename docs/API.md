@@ -625,6 +625,28 @@ recomposition), `diameter` (circle only), `.to_dict()`.
 
 ---
 
+### `oriented_bbox`, `OrientedBox`
+
+```python
+topo.geometry.oriented_bbox(segments) -> OrientedBox      # OrientedBox(center, length, width, angle)
+```
+
+The rectangle of smallest area around the primitives `segments` (a ring, an open chain, or loose
+pieces), at whatever angle. Its sides touch the true curves, not a polyline. `center` is the centre
+of the rectangle (`contour_shape` gives the centroid of the area for a generic shape), `length` >= `width`,
+`angle` the degrees in [0, 180) of the long side. Where several rectangles are equally small (a circle,
+an equilateral triangle) the one with the smallest angle. A straight line has a box of width 0.
+The box along the axes is `contour.bbox`.
+
+```python
+box = topo.geometry.oriented_bbox(contour.segments)
+frame = topo.geometry.rectangle(box.length, box.width, center=box.center, angle=box.angle)
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `segments` is empty.
+
+---
+
 ### `concentric_groups`
 
 ```python

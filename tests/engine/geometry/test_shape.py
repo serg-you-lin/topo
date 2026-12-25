@@ -33,6 +33,58 @@ def _stadium(c1, c2, r):
     ]
 
 
+class TestOrientedBbox(unittest.TestCase):
+    """`oriented_bbox`: the rectangle of smallest area."""
+
+    g = topo.geometry
+
+    def assertBox(self, box, center, length, width, angle, delta=1e-9):
+        self.assertLess(math.dist(box.center, center), delta)
+        self.assertAlmostEqual(box.length, length, delta=delta)
+        self.assertAlmostEqual(box.width, width, delta=delta)
+        self.assertAlmostEqual(box.angle, angle, delta=1e-3)
+
+    def test_a_shape_with_axes_gives_them_back(self):
+        for name, build in (("rectangle", self.g.rectangle), ("ellipse", self.g.ellipse), ("stadium", self.g.stadium),
+                            ("superellipse", lambda *a, **k: self.g.superellipse(*a, 4, **k))):
+            for angle, center in ((0, (0, 0)), (33, (5, -7)), (170, (1e5, 1e5))):
+                with self.subTest(name, angle=angle):
+                    self.assertBox(self.g.oriented_bbox(build(30, 10, center=center, angle=angle)), center, 30, 10, angle)
+
+    def test_an_l_has_the_centre_of_the_rectangle_not_the_centroid(self):
+        ell = self.g.polygon([(0, 0), (100, 0), (100, 10), (10, 10), (10, 60), (0, 60)])
+        self.assertBox(self.g.oriented_bbox(ell), (50, 30), 100, 60, 0)
+
+    def test_equally_small_the_smallest_angle(self):
+        self.assertBox(self.g.oriented_bbox(self.g.circle(4, center=(1, 2))), (1, 2), 8, 8, 0)
+        self.assertAlmostEqual(self.g.oriented_bbox(self.g.regular_polygon(3, 10, angle=17)).angle, 47)
+        self.assertAlmostEqual(self.g.oriented_bbox(self.g.rectangle(10, 10, angle=120)).angle, 30)
+
+    def test_no_angle_gives_a_smaller_one_and_every_point_is_inside(self):
+        shapes = {"arc": [CircleSeg((0, 0), 5, 0.3, 2.0)], "clothoid": self.g.clothoid(20, 50),
+                  "spline": self.g.bezier([(0, 0), (10, 30), (40, -20), (50, 10)]),
+                  "formula": self.g.epitrochoid(9, 3, 1, 2 * math.pi),
+                  "loose": self.g.circle(2) + [LineSeg((9, 9), (12, 5))]}
+        for name, segments in shapes.items():
+            box = self.g.oriented_bbox(segments)
+            points = [p for s in segments for p in s.discretize(tolerance=1e-4)]
+            for k in range(180):
+                c, s = math.cos(math.radians(k / 2)), math.sin(math.radians(k / 2))
+                across, along = [x * c + y * s for x, y in points], [y * c - x * s for x, y in points]
+                around = (max(across) - min(across) + 4e-4) * (max(along) - min(along) + 4e-4)
+                self.assertLessEqual(box.length * box.width, around, (name, k))
+            c, s = math.cos(math.radians(box.angle)), math.sin(math.radians(box.angle))
+            for x, y in points:
+                dx, dy = x - box.center[0], y - box.center[1]
+                self.assertLessEqual(abs(dx * c + dy * s), box.length / 2 + 1e-6, name)
+                self.assertLessEqual(abs(dy * c - dx * s), box.width / 2 + 1e-6, name)
+
+    def test_a_line_and_nothing(self):
+        self.assertBox(self.g.oriented_bbox([LineSeg((3, 4), (0, 0))]), (1.5, 2), 5, 0, math.degrees(math.atan2(4, 3)))
+        with self.assertRaises(ValueError):
+            self.g.oriented_bbox([])
+
+
 class TestContourShape(unittest.TestCase):
 
     def test_circle(self):
