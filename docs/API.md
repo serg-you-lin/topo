@@ -763,6 +763,26 @@ holes = [r for r in rings if topo.geometry.is_ccw(r) != topo.geometry.is_ccw(pla
 
 ---
 
+### `contour_corners`
+
+```python
+topo.geometry.contour_corners(segments) -> list[ContourPoint]
+```
+
+Every corner of the ring `segments` (head to tail, like `contour.segments`), in its order: the
+same `ContourPoint` that `point_on_contour` gives at a vertex. `turn_deg` is how much the contour
+turns there: the interior angle is `180 - turn_deg` at a convex corner, `180 + turn_deg` at a
+concave one. Joints that continue smoothly (a fillet) are left out; a circle has none. A
+kink inside one primitive (a spline) is not a joint and is not seen.
+
+```python
+concave = [c.point for c in topo.geometry.contour_corners(contour.segments) if c.concave]
+```
+
+**Mutates** nothing. **Raises** `ValueError` if the segments do not close.
+
+---
+
 ### `point_on_contour`, `ContourPoint`
 
 ```python

@@ -153,6 +153,20 @@ def _signed_area(ring: Sequence) -> float:
     return ring_moments(ring).area
 
 
+def _closed_ring(segments: Sequence, function: str) -> list:
+    ring = list(segments)
+    if not ring or any(math.dist(end, start) > SAME_POINT for end, start in ring_jumps(ring)):
+        raise ValueError(f"{function}(): the segments do not close a ring, head to tail")
+    return ring
+
+
+def _area_from_its_start(ring: Sequence) -> float:
+    """`_signed_area` with the ring moved to its own start: far from the origin the
+    products lose the digits of a small area."""
+    x, y = segment_endpoints(ring[0])[0]
+    return _signed_area([s.translated(-x, -y) for s in ring])
+
+
 def is_ccw(segments: Sequence) -> bool:
     """
     The ring `segments` (head to tail) is walked counter-clockwise, its
@@ -161,13 +175,8 @@ def is_ccw(segments: Sequence) -> bool:
     `ValueError` if the segments do not close, or enclose no area: then
     there is no inside to turn around.
     """
-    ring = list(segments)
-    if not ring or any(math.dist(end, start) > SAME_POINT for end, start in ring_jumps(ring)):
-        raise ValueError("is_ccw(): the segments do not close a ring, head to tail")
-    # moved to its own start: far from the origin the products lose the digits of a small area
-    x, y = segment_endpoints(ring[0])[0]
-    ring = [s.translated(-x, -y) for s in ring]
-    area = _signed_area(ring)
+    ring = _closed_ring(segments, "is_ccw")
+    area = _area_from_its_start(ring)
     if abs(area) <= FLOAT_NOISE * sum(segment_length(s) for s in ring):
         raise ValueError("is_ccw(): the ring encloses no area")
     return area > 0
@@ -227,6 +236,33 @@ class ContourPoint:
     concave:  bool
 
 
+def _joint(segs: list, k: int, point: Point, area: float) -> ContourPoint:
+    """The joint at the start of `segs[k]`, in a ring of signed area `area`."""
+    t_in, t_out = end_tangent(segs[k - 1], at_end=True), end_tangent(segs[k], at_end=False)
+    cross = t_in[0] * t_out[1] - t_in[1] * t_out[0]
+    turn = abs(math.atan2(cross, t_in[0] * t_out[0] + t_in[1] * t_out[1]))
+    side = max(segment_length(segs[k - 1]), segment_length(segs[k]))
+    where = ((k - 1) % len(segs), k)
+    if turn < math.pi / 2 and side * math.sin(turn) <= SAME_POINT:
+        return ContourPoint(point, "smooth", where, math.degrees(turn), False)
+    return ContourPoint(point, "vertex", where, math.degrees(turn), cross * area < 0)
+
+
+def contour_corners(segments: Sequence) -> List[ContourPoint]:
+    """
+    Every corner of the ring `segments` (head to tail), in its order: the
+    joints where the contour turns, each a `ContourPoint` of kind "vertex", with
+    how much it turns and whether it is concave. The joints that continue
+    smoothly are left out; a corner inside one primitive (a spline with a
+    kink) is no joint and is not seen. `[]` on a circle. Raises `ValueError`
+    if the segments do not close.
+    """
+    ring = _closed_ring(segments, "contour_corners")
+    area = _area_from_its_start(ring)
+    joints = [_joint(ring, k, segment_endpoints(seg)[0], area) for k, seg in enumerate(ring)]
+    return [j for j in joints if j.kind == "vertex"]
+
+
 def point_on_contour(segments: Sequence, point: Point, *,
                      tolerance: float = DEFAULT_TOLERANCE) -> Optional[ContourPoint]:
     """
@@ -242,14 +278,7 @@ def point_on_contour(segments: Sequence, point: Point, *,
     if n > 1:
         for k in range(n):
             if math.dist(_ends(segs[k])[0], point) <= tolerance:
-                t_in, t_out = end_tangent(segs[k - 1], at_end=True), end_tangent(segs[k], at_end=False)
-                cross = t_in[0] * t_out[1] - t_in[1] * t_out[0]
-                turn = abs(math.atan2(cross, t_in[0] * t_out[0] + t_in[1] * t_out[1]))
-                side = max(segment_length(segs[k - 1]), segment_length(segs[k]))
-                if turn < math.pi / 2 and side * math.sin(turn) <= SAME_POINT:
-                    return ContourPoint(point, "smooth", ((k - 1) % n, k), math.degrees(turn), False)
-                concave = cross * _signed_area(segs) < 0
-                return ContourPoint(point, "vertex", ((k - 1) % n, k), math.degrees(turn), concave)
+                return _joint(segs, k, point, _signed_area(segs))
     for i, seg in enumerate(segs):
         s = max(0.0, min(_span(seg), _param(seg, point)))
         if math.dist(_at(seg, s), point) <= tolerance:

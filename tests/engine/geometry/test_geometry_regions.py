@@ -60,6 +60,47 @@ class TestIsCcw(unittest.TestCase):
                 g.is_ccw(segments)
 
 
+class TestContourCorners(unittest.TestCase):
+
+    def test_an_l_both_ways(self):
+        for ring in (L_SHAPE, [s.reversed() for s in reversed(L_SHAPE)]):
+            found = g.contour_corners(ring)
+            self.assertEqual(len(found), 6)
+            self.assertEqual([c.point for c in found if c.concave], [(5, 5)])
+            for c in found:
+                self.assertAlmostEqual(c.turn_deg, 90)
+                self.assertEqual(ring[c.segments[1]].start, c.point)
+                self.assertEqual(ring[c.segments[0]].end, c.point)
+
+    def test_the_turns_of_a_polygon_add_up_to_a_full_turn(self):
+        star = [(math.cos(k * math.pi / 7) * (9 if k % 2 else 4), math.sin(k * math.pi / 7) * (9 if k % 2 else 4))
+                for k in range(14)]
+        for x in (0.0, 1e6):
+            found = g.contour_corners(g.polygon([(px + x, py) for px, py in star]))
+            self.assertEqual(sum(c.concave for c in found), 7)
+            self.assertAlmostEqual(sum(-c.turn_deg if c.concave else c.turn_deg for c in found), 360, places=6)
+
+    def test_the_same_answer_as_point_on_contour(self):
+        ring = g.contour_minus(SQUARE, g.circle(3, center=(10, 10)))[0]
+        found = g.contour_corners(ring)
+        self.assertEqual(found, [g.point_on_contour(ring, c.point) for c in found])
+        self.assertEqual(len(found), 5)
+
+    def test_smooth_joints_are_no_corners(self):
+        for ring in (g.circle(4), g.ellipse(8, 3), g.stadium(20, 5), g.rounded_rectangle(20, 10, 2),
+                     g.superellipse(20, 10, 4)):
+            self.assertEqual(g.contour_corners(ring), [])
+
+    def test_one_closed_curve_with_a_corner(self):
+        drop = g.bezier([(0, 0), (20, 10), (-20, 10), (0, 0)])
+        (corner,) = g.contour_corners(drop)
+        self.assertEqual((corner.point, corner.segments, corner.concave), ((0, 0), (0, 0), False))
+
+    def test_an_open_chain_is_refused(self):
+        with self.assertRaises(ValueError):
+            g.contour_corners(SQUARE[:3])
+
+
 class TestTangentAt(unittest.TestCase):
 
     CURVES = {"line": LineSeg((1, 2), (7, -3)), "arc": CircleSeg((2, 1), 5, 0.3, 2.0, False),

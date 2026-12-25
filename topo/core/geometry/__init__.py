@@ -14,7 +14,7 @@ Public (below):
     shape.py          shape of a closed contour
     concentric.py     concentric circles; arcs around a circle
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
-    regions.py        which way a contour runs; direction of a primitive at a point; point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
+    regions.py        which way a contour runs, its corners; direction of a primitive at a point; point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
     cut_shift.py      a chain cut along a line, one side translated, bridges between the two (`cut_and_shift`)
     distance.py       distance between two boundaries: the nearest pair (`gap`), every local minimum
                       below a threshold, within one boundary too (`gaps`); `Gap`
@@ -60,7 +60,7 @@ from .measure import (
     segment_length, length_inside,
     track_points,
 )
-from .regions import is_ccw, point_on_contour, ContourPoint, nearest_point, tangent_at, cut_by, contour_minus, contour_union
+from .regions import is_ccw, contour_corners, point_on_contour, ContourPoint, nearest_point, tangent_at, cut_by, contour_minus, contour_union
 from .cut_shift import cut_and_shift, ShiftedPiece
 from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
@@ -84,7 +84,7 @@ __all__ = [
     "splits_contour", "bridged_runs", "CollinearRun", "dash_line", "group_collinear_lines",
     "segment_length", "length_inside",
     "track_points",
-    "is_ccw", "point_on_contour", "ContourPoint", "nearest_point", "tangent_at", "cut_by", "contour_minus", "contour_union", "intersections",
+    "is_ccw", "contour_corners", "point_on_contour", "ContourPoint", "nearest_point", "tangent_at", "cut_by", "contour_minus", "contour_union", "intersections",
     "cut_and_shift", "ShiftedPiece",
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap",

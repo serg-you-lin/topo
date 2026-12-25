@@ -94,6 +94,7 @@ DATA = {
     'topo.geometry.length_inside': ('segment', 'bounds'),
     'topo.geometry.track_points': ('segments',),
     'topo.geometry.is_ccw': ('segments',),
+    'topo.geometry.contour_corners': ('segments',),
     'topo.geometry.point_on_contour': ('segments', 'point'),
     'topo.geometry.ContourPoint': ('point', 'kind', 'segments', 'turn_deg', 'concave'),
     'topo.geometry.nearest_point': ('segments', 'point'),
