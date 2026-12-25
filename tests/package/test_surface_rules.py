@@ -103,6 +103,7 @@ DATA = {
     'topo.geometry.tangent_at': ('segment', 'point'),
     'topo.geometry.gap': ('a', 'b'),
     'topo.geometry.gaps': ('a', 'b'),
+    'topo.geometry.hausdorff': ('a', 'b'),
     'topo.geometry.simplify_points': ('points',),
     'topo.geometry.simplify_spline': ('spline',),
     'topo.geometry.recognize': ('segment',),

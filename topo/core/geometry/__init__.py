@@ -19,6 +19,7 @@ Public (below):
     offset.py         the parallel of a line, an arc or an involute; the bisector of two lines
     distance.py       distance between two boundaries: the nearest pair (`gap`), every local minimum
                       below a threshold, within one boundary too (`gaps`); `Gap`
+    hausdorff.py      how far two sets of curves stray from each other, and where (`hausdorff`)
     axis.py           rectangles covered by strokes, lines that cross them, sides on another's edge, dimension on the axes;
                       strokes on the axes
     measure.py        length of a segment and how much of it lies in a box,
@@ -66,6 +67,7 @@ from .cut_shift import cut_and_shift, ShiftedPiece
 from .offset import bisector, offset_segment
 from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
+from .hausdorff import hausdorff
 from .fitting import simplify_points
 from .knot_removal import simplify_spline
 from .recognize import Recognition, fit_clothoid, fit_involute, recognize
@@ -90,7 +92,7 @@ __all__ = [
     "cut_and_shift", "ShiftedPiece",
     "offset_segment", "bisector",
     "Intersection", "overlaps", "Overlap",
-    "gap", "gaps", "Gap",
+    "gap", "gaps", "Gap", "hausdorff",
     "simplify_points", "simplify_spline",
     "recognize", "fit_involute", "fit_clothoid", "Recognition",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",

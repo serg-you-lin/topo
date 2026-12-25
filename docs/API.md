@@ -908,6 +908,32 @@ for g in topo.geometry.gaps(contour, within=1.0):
 
 ---
 
+### `hausdorff`
+
+```python
+topo.geometry.hausdorff(a, b, *, tolerance=0.001) -> Gap
+```
+
+The Hausdorff distance: the farthest any point of `a` is from `b`, or any point of `b` from `a`,
+whichever is larger. Where `gap` says how near two boundaries come, this says how far they stray:
+two boundaries that draw the same curve give 0, however they are cut and whichever way they run.
+`a` and `b` are what `gap` takes.
+
+The `Gap` says where: one of `on_a`, `on_b` is the point that strays most, the other the point nearest to
+it on the other side. `distance` is measured between the two on the true curves, so it is always
+reached; no point strays more than `tolerance` beyond it (two curves that differ by less may give 0).
+Between straight lines it is exact to float noise. A smaller `tolerance` costs time on curves.
+
+```python
+stray = topo.geometry.hausdorff(before.segments, after.segments)
+if stray.distance > 0.05:
+    print("moved by", stray.distance, "at", stray.on_a)
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `a` or `b` is empty, or `tolerance` is not positive.
+
+---
+
 ### `simplify_points`
 
 ```python
