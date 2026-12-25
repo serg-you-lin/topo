@@ -211,6 +211,7 @@ DATA = {
     'topo.model.ClosedCurve': ('role', 'segments'),
     'topo.model.ClosedCurve.contains': ('point',),
     'topo.model.OpenCurve': ('role', 'segments'),
+    'topo.model.as_result': ('item',),
     'topo.model.role_style': ('role',),
     'topo.model.feature_closed': ('contour', 'item'),
     'topo.model.role_str': ('role',),

@@ -4,7 +4,8 @@ topo_dxf/writer.py
 Materializes a Result into a NEW DXF document, working exclusively on the
 model's segments. No access to source_ref, entity_ids, source msp.
 
-`to_dxf(result, ...)` → a Drawing with everything the Result contains. One
+`to_dxf(result, ...)` → a Drawing with everything the Result contains, or with
+the bare geometry given in its place (`topo.model.as_result`). One
 file per piece: `topo.split(result).pieces` gives a Result per piece, and each goes
 through `to_dxf`; the loop is the caller's.
 """
@@ -12,14 +13,14 @@ through `to_dxf`; the loop is the caller's.
 from __future__ import annotations
 
 import warnings
-from typing import Callable, List, Mapping, Optional, Set
+from typing import TYPE_CHECKING, Callable, List, Mapping, Optional, Sequence, Set, Union
 
 import ezdxf
 from ezdxf.enums import TextEntityAlignment
 
 from topo.model import (
-    Cluster, ContourRole, Result, Text,
-    RoleStyle, feature_closed, feature_role, role_str, role_style,
+    Cluster, ContourRole, Document, Result, Text,
+    RoleStyle, as_result, feature_closed, feature_role, role_str, role_style,
 )
 from .exporter import (
     dxf_pattern, ensure_linetype, write_segments, write_open_segments, write_native_segments,
@@ -28,11 +29,15 @@ from .layers import (
     COLOR_ANNOTATION, LAYER_ANNOTATION, LayerMap, _OLD_LAYERS, _slug, color_for_role, role_to_dxf_layer,
 )
 
+if TYPE_CHECKING:
+    from topo.model import Curve, Edge
+    from topo.primitives import MathSeg
+
 
 # --- Public API ---
 
 def to_dxf(
-    result: Result,
+    result: Union[Result, Document, Cluster, Curve, Edge, MathSeg, Sequence],
     *, filter_cluster: Optional[Callable[[Cluster], bool]] = None,
     include_texts: bool = True,
     include_loose: bool = True,
@@ -44,6 +49,12 @@ def to_dxf(
 ) -> "ezdxf.document.Drawing":
     """
     Creates a new DXF document (R2010) and materializes the Result in it.
+
+    Bare geometry is drawn too, with no reading in between: a `Document` as the
+    adapter read it, primitives (any list of them, as the constructors of
+    `topo.geometry` return), an `Edge`, a curve, a `Contour`, a `Cluster`. A bare
+    primitive has role `unknown`; every role goes on the layer of its own name.
+    Its validity is nobody's question: `allow_invalid` concerns a `Result`.
 
     Iterates the model's clusters and writes the pure segments of every
     contour/hole. It reads no existing DXF entities: the header says mm, the
@@ -88,6 +99,10 @@ def to_dxf(
     serves to see what topo understood. `allow_invalid=False` → `ValueError`
     instead: the caller who delivers to a machine.
     """
+    if not isinstance(result, Result):
+        result = as_result(result)
+        # the names of 1.0 are kept for who already writes a Result: this input has no past
+        layers = {**{role.value: role.value for role in ContourRole}, **(layers or {})}
     if not result.is_valid and not allow_invalid:
         raise ValueError(
             "to_dxf(): the Result is not valid, no output. "

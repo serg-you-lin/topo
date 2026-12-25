@@ -116,6 +116,7 @@ topo/
 │   ├── curve.py      Curve → ClosedCurve / OpenCurve
 │   ├── contour.py
 │   ├── text.py       Text — the source's texts
+│   ├── drawable.py   as_result() — bare geometry as the Result a renderer draws
 │   ├── diagnostic.py Diagnostic — a warning: what, where, why, how to fix
 │   ├── style.py      EdgeStyle — what the source says about a curve's look
 │   ├── role_rule.py  RoleRule — source facts → role

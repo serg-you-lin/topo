@@ -20,6 +20,7 @@ from .overlay import Overlay, feature_closed
 from .role import ContourRole, role_str, normalize_role, is_structural_role, feature_role
 from .role_rule import RoleRule, resolve_role, name_rules
 from .diagnostic import Diagnostic
+from .drawable import as_result
 
 __all__ = [
     "Document",
@@ -52,6 +53,7 @@ __all__ = [
     "resolve_role",
     "name_rules",
     "Diagnostic",
+    "as_result",
     "Edge",
 ]
 

@@ -195,6 +195,7 @@ they do not import `topo.core`/`tools`/`io`/`rules`. What it needs:
 | `topo.model.Edge.of(segment, role, *, style=None) -> Edge` | the `Edge` of a segment: endpoints on the segment's true points (no grid); a closed circle, spline or ellipse has a single node |
 | `topo.model.EdgeStyle(*, linetype="", linetype_desc="", dash=None, color=None, filled=False)` | the effective look of the source entity, with no words of any format: `dash` are signed marks (`> 0` dash, `0` dot, `< 0` gap; `()` continuous, `None` unknown — a dash-array `[3, 1]` is `(3, -1)`), `color` is `(r, g, b)`, `filled` the line is a side of a filled area; `to_dxf` writes each ring of filled sides back as a solid fill. The adapter resolves inheritance (a "by layer" style) before handing it over |
 | `topo.model.RoleRule`, `topo.model.resolve_role(rules, name, style) -> str` | the role of an entity from the caller's rules: the first that matches, otherwise `unknown` |
+| `topo.model.as_result(item) -> Result` | for whoever writes a renderer: bare geometry (what `to_dxf` takes besides a `Result`) as a `Result` with everything in `loose`, nothing read; a `Result` comes back as it is |
 | `topo.model.Document` | the adapter's result; two endpoints closer than `topo.precision.SAME_POINT` are one node |
 | `topo.model.Text`, `RenderedGeometry`, `RenderedText`, `MeasuredDistance`/`Radius`/`Diameter`/`Angle` (also `topo.*`) | the texts read from the source, each with its `role` (the source group does not stay in the model) |
 
@@ -2180,7 +2181,7 @@ document = topo_dxf.document_from_msp(msp)
 
 ```python
 topo_dxf.to_dxf(
-    result: Result,
+    result: Result | Document | bare geometry,
     *, filter_cluster=None,
     include_texts=True,
     include_loose=True,
@@ -2195,6 +2196,18 @@ topo_dxf.to_dxf(
 Materialises the model into a **new DXF document** (R2010). It never re-reads
 entities from the source; the header says millimetres (`$INSUNITS` 4,
 `$MEASUREMENT` 1), the unit topo works in. The texts come from `result.texts`.
+
+**Bare geometry** goes in the place of a `Result`, to look at something without reading it: a
+`Document` (every edge as the adapter read it, before `heal()`, and its texts), a primitive, an `Edge`, a curve, a
+`Contour`, a `Cluster`, or a list of these, lists inside it included. Nothing is closed, joined or judged:
+one entity per primitive, or per curve. A bare primitive has role `unknown`; every role goes on the layer of its own
+name (`outer`, `inner`, `unknown`), without the old default names below and their warning. `allow_invalid` does not
+concern it.
+
+```python
+topo_dxf.to_dxf(topo_dxf.load_dxf("part.dxf")).saveas("as_read.dxf")
+topo_dxf.to_dxf(topo.geometry.involute(20, 1.5) + topo.geometry.circle(20)).saveas("curve.dxf")
+```
 
 | parameter | meaning |
 |---|---|
@@ -2235,7 +2248,7 @@ Without a role or without geometry it is skipped.
 
 **Raises `ValueError`** only with `allow_invalid=False` and `result.is_valid`
 `False`. The refusal is not the format's, it is the refusal of whoever hands the file to a machine:
-that caller asks for it explicitly.
+that caller asks for it explicitly. **`TypeError`** if there is nothing to draw in what is given.
 
 ```python
 topo_dxf.to_dxf(result).saveas("to_look_at.dxf")                         # always
