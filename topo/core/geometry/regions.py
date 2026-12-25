@@ -29,12 +29,13 @@ from shapely.prepared import prep
 from .measure import SAME_POINT, segment_length
 from .shapely_polygons import build_polygon
 from ..primitives.line import LineSeg
-from ..primitives.mathseg import DEFAULT_TOLERANCE
+from ..primitives.mathseg import DEFAULT_TOLERANCE, segment_endpoints
 from ..primitives.conics import CircleSeg, is_full_circle
 from ..primitives.trim import sub_segment
 from .integrals import ring_moments
 from .intersections import meeting_points
 from .nearest import CURVE_TOLERANCE, _at, _param, _polyline, _span, nearest_in
+from .rings import ring_jumps
 from .shape import merge_runs
 
 Point = Tuple[float, float]
@@ -121,6 +122,26 @@ def end_tangent(seg, at_end: bool) -> Tuple[float, float]:
 def _signed_area(ring: Sequence) -> float:
     """Signed area on the primitives (Green): positive counter-clockwise."""
     return ring_moments(ring).area
+
+
+def is_ccw(segments: Sequence) -> bool:
+    """
+    The ring `segments` (head to tail) is walked counter-clockwise, its
+    interior on the left. Exact on the primitives (Green), not on a polyline.
+    A ring that crosses itself answers for the larger area. Raises
+    `ValueError` if the segments do not close, or enclose no area: then
+    there is no inside to turn around.
+    """
+    ring = list(segments)
+    if not ring or any(math.dist(end, start) > SAME_POINT for end, start in ring_jumps(ring)):
+        raise ValueError("is_ccw(): the segments do not close a ring, head to tail")
+    # moved to its own start: far from the origin the products lose the digits of a small area
+    x, y = segment_endpoints(ring[0])[0]
+    ring = [s.translated(-x, -y) for s in ring]
+    area = _signed_area(ring)
+    if abs(area) <= FLOAT_NOISE * sum(segment_length(s) for s in ring):
+        raise ValueError("is_ccw(): the ring encloses no area")
+    return area > 0
 
 
 def _reversed(ring: Sequence) -> list:

@@ -35,6 +35,31 @@ def _rounded(points, nd=9):
     return sorted((round(x, nd), round(y, nd)) for x, y in points)
 
 
+class TestIsCcw(unittest.TestCase):
+
+    RINGS = {"lines": SQUARE, "concave": L_SHAPE, "circle": g.circle(3), "ellipse": g.ellipse(6, 2),
+             "arcs": g.stadium(20, 5), "spline": g.superellipse(20, 10, 4)}
+
+    def test_every_ring_and_its_reverse(self):
+        for name, ring in self.RINGS.items():
+            for x in (0.0, 1e6):
+                with self.subTest(name, x=x):
+                    moved = [s.translated(x, -x) for s in ring]
+                    self.assertTrue(g.is_ccw(moved))
+                    self.assertFalse(g.is_ccw([s.reversed() for s in reversed(moved)]))
+                    self.assertFalse(g.is_ccw([s.mirrored() for s in moved]))
+
+    def test_a_hole_runs_opposite_to_the_outer(self):
+        rings = g.contour_minus(SQUARE, g.circle(2, center=(5, 5)))
+        self.assertEqual(sorted(g.is_ccw(r) for r in rings), [False, True])
+
+    def test_no_ring_no_answer(self):
+        there_and_back = [LineSeg((0, 0), (10, 3)), LineSeg((10, 3), (0, 0))]
+        for segments in ([], SQUARE[:3], there_and_back):
+            with self.assertRaises(ValueError):
+                g.is_ccw(segments)
+
+
 class TestIntersections(unittest.TestCase):
 
     def test_line_line(self):

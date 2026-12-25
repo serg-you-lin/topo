@@ -743,6 +743,26 @@ not computed: two ellipses, parabolas or hyperbolas, a spline or another curve w
 
 ---
 
+### `is_ccw`
+
+```python
+topo.geometry.is_ccw(segments) -> bool
+```
+
+True if the ring `segments` (head to tail, like `contour.segments`) runs counter-clockwise: its
+interior is on the left of the direction of travel. Exact on the primitives, not on a polyline.
+In what `contour_minus` and `contour_union` return, a hole runs opposite to the outers.
+A ring that crosses itself answers for the larger area.
+
+```python
+rings = topo.geometry.contour_minus(plate, disc)
+holes = [r for r in rings if topo.geometry.is_ccw(r) != topo.geometry.is_ccw(plate)]
+```
+
+**Mutates** nothing. **Raises** `ValueError` if the segments do not close, or enclose no area.
+
+---
+
 ### `point_on_contour`, `ContourPoint`
 
 ```python
