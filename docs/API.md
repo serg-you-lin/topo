@@ -1082,6 +1082,26 @@ between the same endpoints).
 
 ---
 
+### `offset_segment`
+
+```python
+topo.geometry.offset_segment(segment, distance) -> LineSeg | CircleSeg | InvoluteSeg
+```
+
+The parallel of the primitive `segment` at `distance`: every point moved along the normal, positive
+to the left of the direction of travel (inside, on a ring where `is_ccw` is true), negative to the
+right. Walked the same way, and exact: a line gives a line, an arc or a circle one with the same
+centre and angles, an involute another involute of the same base circle.
+
+It works on one primitive. The parallels of two sides that meet do not meet at their ends: where
+to trim or join them is the caller's (`intersections`, `arc_corner`).
+
+**Mutates** nothing. **Raises** `ValueError` for any other curve (the parallel of an ellipse is not an
+ellipse, that of a spline not a spline); when an arc would have no radius left; when an involute
+would reach its base circle, or passes through its cusp.
+
+---
+
 ### `cut_and_shift`
 
 ```python

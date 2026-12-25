@@ -111,6 +111,7 @@ DATA = {
     'topo.geometry.cut_by': ('segment', 'region'),
     'topo.geometry.contour_minus': ('contour', 'region'),
     'topo.geometry.contour_union': ('contour', 'other'),
+    'topo.geometry.offset_segment': ('segment', 'distance'),
     'topo.geometry.cut_and_shift': ('segments', 'start', 'end', 'shift'),
     'topo.geometry.ShiftedPiece': ('segment', 'kind', 'index'),
     'topo.geometry.intersections': ('a', 'b'),
@@ -225,6 +226,7 @@ DECLARED_EXCEPTIONS = {
     ("topo.Overlay.get", "default"),   # the dict.get protocol
     ("topo.geometry.Gap", "distance"),  # a field of the result of gap(), not an option
     # how far the point is from the centre of the rolling circle: a measure of the curve, not a threshold
+    ("topo.geometry.offset_segment", "distance"),  # the amount moved, like dx, dy of translated()
     ("topo.geometry.trochoid", "distance"),
     ("topo.geometry.epitrochoid", "distance"),
     ("topo.geometry.hypotrochoid", "distance"),
