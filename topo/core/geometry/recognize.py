@@ -12,16 +12,20 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
+from numpy.polynomial import Polynomial
 
 from ...precision import FLOAT_NOISE, SAME_POINT
 from ..primitives.clothoid import ClothoidSeg
 from ..primitives.conics import CircleSeg, EllipseSeg, HyperbolaSeg, ParabolaSeg
 from ..primitives.involute import InvoluteSeg
+from ..primitives.formula import FormulaSeg
 from ..primitives.line import LineSeg
 from ..primitives.mathseg import MathSeg, Point
+from ..primitives.spline import BSplineSeg
 from .curve_tests import within_chord, within_conic_through
 from .fitting import _chord_in_order, _hyperbola_radius_on, _one_pass, _stretches_within, conic_of_spline
 from .nearest import nearest_on
@@ -468,3 +472,102 @@ def _spiral(shape, s: np.ndarray):
 
     at = summed(unit)
     return at, 1j * at, summed(1j * u * unit), summed(1j * u * u / 2 * unit)
+
+
+# --- The graph of a polynomial ---
+
+def polynomial_coefficients(segment: MathSeg) -> Optional[Tuple[float, ...]]:
+    """
+    (c0, c1, c2, ...) of y = c0 + c1·x + c2·x² + … if the primitive `segment`
+    is the graph of a polynomial, else None: the inverse of `polynomial`. It
+    holds for a line that is not vertical, a parabola with a vertical axis, a
+    spline or a formula whose x runs evenly while y is a polynomial (inner
+    knots too, when both sides are the same one). The graph lies on the curve
+    within `FLOAT_NOISE`; a last term that moves no point by more is left
+    out. Coefficients belong to x = 0: of a curve far from it the graph is
+    right, but the low ones carry the rounding of the far points, magnified.
+    Raises `ValueError` on a formula with a power above 100.
+    """
+    found = _power_form(segment)
+    if found is None:
+        return None
+    x, y = found
+    if len(x) < 2 or abs(x[1]) <= FLOAT_NOISE or sum(map(abs, x[2:])) > FLOAT_NOISE:
+        return None
+    spare = FLOAT_NOISE
+    while len(y) > 1 and abs(y[-1]) <= spare:
+        spare -= abs(y.pop())
+    # y(v) with v = (x − x0) / x1, multiplied out without rounding
+    shift, scale = -x[0] / x[1], 1 / x[1]
+    out = [Fraction(0)] * len(y)
+    for c in reversed(y):
+        out = [(out[k] * shift) + (out[k - 1] * scale if k else c) for k in range(len(y))]
+    return tuple(float(c) for c in out)
+
+
+def _power_form(segment: MathSeg) -> Optional[Tuple[List[Fraction], List[Fraction]]]:
+    """The coefficients of x and y as polynomials in v, which runs from -1 to 1 along
+    the curve; None if they are not. In fractions: moving a polynomial to x = 0
+    magnifies the last digit of a double."""
+    if segment.algebra != "polynomial":
+        return None
+    if isinstance(segment, LineSeg):
+        ends = [[Fraction(c) for c in p] for p in (segment.start, segment.end)]
+        x, y = ([(a + b) / 2, (b - a) / 2] for a, b in zip(*ends))
+        return x, y
+    if isinstance(segment, BSplineSeg):
+        return _spline_power_form(segment)
+    if not isinstance(segment, (ParabolaSeg, FormulaSeg)):
+        return None
+    a, b = segment.start_param, segment.end_param
+    s = Polynomial([(a + b) / 2, (b - a) / 2])
+    try:
+        found = segment._point(s) if isinstance(segment, ParabolaSeg) else segment._at(s)
+    except ValueError as exc:       # numpy's own limit on a power
+        raise ValueError("polynomial_coefficients(): a formula of degree above 100") from exc
+    x, y = ([Fraction(float(c)) for c in (Polynomial([0.0]) + p).coef] for p in found)
+    return x, y
+
+
+def _spline_power_form(spline: BSplineSeg) -> Optional[Tuple[List[Fraction], List[Fraction]]]:
+    """The polynomials of the widest span between two knots, if they are the whole
+    spline. A polynomial's own control points are known (its polar form at
+    `degree` knots in a row), and a spline is never farther from another on the
+    same knots than their control points are."""
+    if not spline._defined():
+        return None
+    p, (t0, t1) = spline.degree, map(Fraction, spline.t_range)
+    knots = [(2 * Fraction(k) - t0 - t1) / (t1 - t0) for k in spline.knots]
+    controls = [[Fraction(c) for c in q] for q in spline.control_points]
+    rows = [_polar_powers(knots[i + 1:i + p + 1]) for i in range(len(controls))]
+    # the control points that shape a span are the degree + 1 up to it
+    last = max(range(p, len(controls)), key=lambda i: knots[i + 1] - knots[i])
+    x, y = _solve(rows[last - p:last + 1], controls[last - p:last + 1])
+    for row, control in zip(rows, controls):
+        own = [float(sum(r * c for r, c in zip(row, side))) for side in (x, y)]
+        if math.dist(own, control) > FLOAT_NOISE:
+            return None
+    return x, y
+
+
+def _polar_powers(knots: List[Fraction]) -> List[Fraction]:
+    """The polar form of 1, v, v², … at `knots`: the mean of the products of j of them."""
+    sums = [Fraction(1)]
+    for k in knots:
+        sums = [a + k * b for a, b in zip(sums + [Fraction(0)], [Fraction(0)] + sums)]
+    return [c / math.comb(len(knots), j) for j, c in enumerate(sums)]
+
+
+def _solve(rows: List[List[Fraction]], values: List[List[Fraction]]) -> Tuple[List[Fraction], List[Fraction]]:
+    """The x and y columns solving `rows` · columns = `values`, exactly."""
+    table = [row + value for row, value in zip(rows, values)]
+    n = len(table)
+    for k in range(n):
+        pivot = next(i for i in range(k, n) if table[i][k] != 0)
+        table[k], table[pivot] = table[pivot], table[k]
+        table[k] = [c / table[k][k] for c in table[k]]
+        for i in range(n):
+            if i != k and table[i][k] != 0:
+                factor = table[i][k]
+                table[i] = [a - factor * b for a, b in zip(table[i], table[k])]
+    return [row[n] for row in table], [row[n + 1] for row in table]

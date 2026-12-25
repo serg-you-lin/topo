@@ -299,5 +299,72 @@ class TestClothoid(unittest.TestCase):
                 self.assertEqual(recognize(form).family, family)
 
 
+class TestPolynomialCoefficients(unittest.TestCase):
+    """`polynomial_coefficients`: the inverse of `polynomial`."""
+
+    @staticmethod
+    def of(segment):
+        return topo.geometry.polynomial_coefficients(segment)
+
+    def assertCoefficients(self, segment, wanted, delta=1e-9):
+        got = self.of(segment)
+        self.assertIsNotNone(got)
+        self.assertEqual(len(got), len(wanted), got)
+        for a, b in zip(got, wanted):
+            self.assertAlmostEqual(a, b, delta=delta)
+
+    def test_the_inverse_of_polynomial(self):
+        rng = random.Random(5)
+        for degree in range(8):
+            for _ in range(20):
+                c = [rng.uniform(1, 5) * rng.choice((-1, 1)) for _ in range(degree + 1)]
+                a = rng.uniform(-3, 2)
+                (seg,) = topo.geometry.polynomial(c, a, a + rng.uniform(0.5, 3))
+                self.assertCoefficients(seg, c, 1e-7)
+                self.assertCoefficients(seg.reversed(), c, 1e-7)
+
+    def test_every_primitive_that_is_a_graph(self):
+        self.assertCoefficients(LineSeg((0, 1), (4, 9)), (1, 2))
+        self.assertCoefficients(LineSeg((5, 3), (0, 3)), (3,))
+        # y = 2 + (x - 1)² / 4·f with f = 0.4
+        arch = ParabolaSeg((1, 2), (1, 2.4), -4, 3)
+        self.assertCoefficients(arch, (2 + 1 / 1.6, -2 / 1.6, 1 / 1.6))
+        self.assertCoefficients(arch.to_bspline(), (2 + 1 / 1.6, -2 / 1.6, 1 / 1.6))
+        self.assertCoefficients(FormulaSeg("2*t + 1", "t**n - 3", 4, 0, params={"n": 2}), (-2.75, -0.5, 0.25))
+        self.assertCoefficients(FormulaSeg("t", "t**5 - t**5 + t", 0, 3), (0, 1))
+
+    def test_inner_knots_do_not_matter_if_the_polynomial_is_one(self):
+        # y = x³ written with a knot at 1: each control point is the product of three knots in a row
+        knots = [0, 0, 0, 0, 1, 2, 2, 2, 2]
+        control = [(sum(knots[i + 1:i + 4]) / 3, math.prod(knots[i + 1:i + 4])) for i in range(5)]
+        self.assertCoefficients(BSplineSeg(3, control, knots), (0, 0, 0, 1))
+        control[2] = (control[2][0], control[2][1] + 1e-4)
+        self.assertIsNone(self.of(BSplineSeg(3, control, knots)))
+
+    def test_not_a_graph(self):
+        g = topo.geometry
+        (cubic,) = g.polynomial([1, 2, 3, 4], -1, 2)
+        for name, segment in {"vertical": LineSeg((1, 0), (1, 5)), "turned": cubic.rotated(0.1),
+                              "sideways": g.parabola(10, 8)[0], "circle": g.circle(3)[0],
+                              "ellipse": g.ellipse(4, 3)[0], "clothoid": g.clothoid(9, 3)[0],
+                              "involute": g.involute(5, 2)[0], "sine": FormulaSeg("t", "sin(t)", 0, 1),
+                              "x not even": FormulaSeg("t**2", "t", 0, 1),
+                              "weights": BSplineSeg(2, [(0, 0), (1, 3), (2, 0)], [0, 0, 0, 1, 1, 1], weights=[1, 2, 1]),
+                              "no knots": BSplineSeg(3, [(0, 0), (1, 1), (2, 0), (3, 3)], [])}.items():
+            with self.subTest(name):
+                self.assertIsNone(self.of(segment))
+
+    def test_far_from_the_origin_the_graph_still_lies_on_the_curve(self):
+        (seg,) = topo.geometry.polynomial([1, 2, 3, 0.4], 1000, 1010)
+        c = self.of(seg)
+        for t in (0, 0.3, 1):
+            x, y = seg.point_at(t)
+            self.assertAlmostEqual(sum(k * x ** i for i, k in enumerate(c)), y, delta=1e-5)
+
+    def test_a_power_too_large_is_said(self):
+        with self.assertRaises(ValueError):
+            self.of(FormulaSeg("t", "t**120", 0, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

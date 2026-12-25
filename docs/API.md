@@ -1051,6 +1051,31 @@ if found and found.deviation < 0.005:
     print(found.segment.a, found.segment.origin)
 ```
 
+### `polynomial_coefficients`
+
+```python
+topo.geometry.polynomial_coefficients(segment) -> tuple[float, ...] | None
+```
+
+The coefficients `(c0, c1, c2, ...)` of y = c0 + c1·x + c2·x² + … if the primitive `segment` is the graph of a
+polynomial, else `None`: the inverse of `polynomial`. A line that is not vertical has two (one if
+horizontal), a parabola with a vertical axis three. A spline or a formula has them when its x runs
+evenly while y is a polynomial; inner knots do not matter if the curve is the same polynomial on both sides.
+
+It is not a fit: the graph lies on the curve within `FLOAT_NOISE` (1e-6 mm), or the answer is `None`. A
+last term that moves no point by more than that is left out. The question is about x and y as they are: the
+same curve turned by an angle is no longer a graph of the same kind. Coefficients refer to x = 0; for a
+curve far from it, move it near first (`segment.translated`), or the low ones carry rounding, magnified.
+
+```python
+(arch,) = topo.geometry.polynomial([1, 0, -0.5], -3, 3)
+topo.geometry.polynomial_coefficients(arch)        # (1.0, 0.0, -0.5), within float noise
+```
+
+**Mutates** nothing. **Raises** `ValueError` on a formula with a power above 100.
+
+---
+
 ### `simplify_spline`
 
 ```python

@@ -109,6 +109,7 @@ DATA = {
     'topo.geometry.recognize': ('segment',),
     'topo.geometry.fit_involute': ('curve',),
     'topo.geometry.fit_clothoid': ('curve',),
+    'topo.geometry.polynomial_coefficients': ('segment',),
     'topo.geometry.Recognition': ('family', 'segment', 'deviation'),
     'topo.geometry.Gap': ('distance', 'on_a', 'on_b', 'index_a', 't_a', 'index_b', 't_b'),
     'topo.geometry.cut_by': ('segment', 'region'),

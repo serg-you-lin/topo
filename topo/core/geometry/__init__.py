@@ -27,7 +27,8 @@ Public (below):
     lines.py          also: strokes grouped by line
     fitting.py        points back to primitives: lines, arcs, conics, splines within a tolerance (`simplify_points`)
     knot_removal.py   a spline with fewer control points within a guaranteed deviation (`simplify_spline`)
-    recognize.py      which line, conic, involute or clothoid a primitive is, with its numbers and the deviation (`recognize`, `fit_involute`, `fit_clothoid`)
+    recognize.py      which line, conic, involute or clothoid a primitive is, with its numbers and the deviation (`recognize`, `fit_involute`, `fit_clothoid`);
+                      the coefficients of a polynomial's graph (`polynomial_coefficients`)
 
 Building blocks (imported from the submodule, internal):
     measure.py        a segment's reach in a direction, the longest segment, a threshold with its float margin (reach)
@@ -70,7 +71,7 @@ from .distance import gap, gaps, Gap
 from .hausdorff import hausdorff
 from .fitting import simplify_points
 from .knot_removal import simplify_spline
-from .recognize import Recognition, fit_clothoid, fit_involute, recognize
+from .recognize import Recognition, fit_clothoid, fit_involute, polynomial_coefficients, recognize
 from .axis import (
     covered_rectangles, CoveredRectangle, spanning_lines, sides_on_border, axis_aligned_share,
     axis_lines, AxisLine,
@@ -94,7 +95,7 @@ __all__ = [
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap", "hausdorff",
     "simplify_points", "simplify_spline",
-    "recognize", "fit_involute", "fit_clothoid", "Recognition",
+    "recognize", "fit_involute", "fit_clothoid", "Recognition", "polynomial_coefficients",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",
 ]
