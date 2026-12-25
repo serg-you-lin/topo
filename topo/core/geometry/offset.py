@@ -2,7 +2,8 @@
 topo/core/geometry/offset.py
 -----------------------------
 The parallel of a primitive at a distance, where it is a primitive of the
-same kind: exact, never a polyline.
+same kind: exact, never a polyline. The line at equal distance from two
+lines.
 
 Pure: primitives only, no format.
 """
@@ -10,9 +11,10 @@ Pure: primitives only, no format.
 from __future__ import annotations
 
 import math
-from typing import Union
+from typing import Optional, Union
 
-from ...precision import FLOAT_NOISE
+from ...precision import FLOAT_NOISE, SAME_POINT
+from .intersections import line_intersection
 from .measure import unit_vector
 from ..primitives.conics import CircleSeg
 from ..primitives.involute import InvoluteSeg
@@ -60,3 +62,65 @@ def _offset_involute(segment: InvoluteSeg, distance: float) -> InvoluteSeg:
     if min(branch * a0, branch * a1) < 0:
         raise ValueError(f"offset_segment(): at {distance} the parallel of the involute reaches the base circle")
     return InvoluteSeg(segment.center, segment.angle + hand * shift, segment.base_radius, a0, a1, left=segment.left)
+
+
+def bisector(a: LineSeg, b: LineSeg, length: Optional[float] = None) -> LineSeg:
+    """
+    The line at equal distance from the lines of `a` and `b`. Where the two
+    lines cross it starts at the crossing, whether or not the strokes reach
+    it, and runs for `length` inside the angle the two strokes are in. Where
+    they are parallel (over the longer stroke they stray at most `SAME_POINT`)
+    it is the middle line, along `a`, as long as the stretch where the two
+    face each other: `length` is not given. Raises `ValueError` if `length`
+    is missing or not wanted, if a stroke passes through the crossing (it is
+    in two angles), if two parallels do not face each other or lie on one line.
+    """
+    if not (isinstance(a, LineSeg) and isinstance(b, LineSeg)):
+        raise ValueError("bisector(): of two LineSeg")
+    u, v = (unit_vector((s.end[0] - s.start[0], s.end[1] - s.start[1])) for s in (a, b))
+    if u is None or v is None:
+        raise ValueError("bisector(): a line of no length has no direction")
+    longer = max(math.dist(*a.endpoints()), math.dist(*b.endpoints()))
+    if abs(u[0] * v[1] - u[1] * v[0]) * longer <= SAME_POINT:
+        if length is not None:
+            raise ValueError("bisector(): the lines are parallel, the middle line has its own length")
+        return _middle_line(a, b, u, v)
+    if length is None or not length > 0:
+        raise ValueError(f"bisector(): the lines cross, the length must be given and positive, got {length}")
+    vertex = line_intersection(a.start, a.end, b.start, b.end)
+    ways = []
+    for stroke in (a, b):
+        near, far = sorted(stroke.endpoints(), key=lambda p: math.dist(p, vertex))
+        away = unit_vector((far[0] - vertex[0], far[1] - vertex[1]))
+        if (near[0] - vertex[0]) * away[0] + (near[1] - vertex[1]) * away[1] < -SAME_POINT:
+            raise ValueError("bisector(): a stroke passes through the crossing, it is in two angles")
+        ways.append(away)
+    (ax, ay), (bx, by) = ways
+    way = unit_vector((ax + bx, ay + by))
+    return LineSeg(vertex, (vertex[0] + length * way[0], vertex[1] + length * way[1]))
+
+
+def _middle_line(a: LineSeg, b: LineSeg, u: tuple, v: tuple) -> LineSeg:
+    same = 1.0 if u[0] * v[0] + u[1] * v[1] > 0 else -1.0
+    ux, uy = unit_vector((u[0] + same * v[0], u[1] + same * v[1]))
+    ox, oy = a.start
+
+    def along(p):
+        return (p[0] - ox) * ux + (p[1] - oy) * uy
+
+    def across(stroke, at):
+        """Offset of the stroke's line at the place `at` along the middle."""
+        (s0, h0), (s1, h1) = ((along(p), (p[1] - oy) * ux - (p[0] - ox) * uy) for p in stroke.endpoints())
+        return h0 + (h1 - h0) * (at - s0) / (s1 - s0)
+
+    (a0, a1), (b0, b1) = (sorted(map(along, s.endpoints())) for s in (a, b))
+    lo, hi = max(a0, b0), min(a1, b1)
+    if hi - lo <= SAME_POINT:
+        raise ValueError("bisector(): the two parallels do not face each other")
+    ends = []
+    for at in (lo, hi):
+        h, k = across(a, at), across(b, at)
+        if abs(h - k) <= SAME_POINT:
+            raise ValueError("bisector(): the two strokes lie on one line")
+        ends.append((ox + at * ux - (h + k) / 2 * uy, oy + at * uy + (h + k) / 2 * ux))
+    return LineSeg(*ends)

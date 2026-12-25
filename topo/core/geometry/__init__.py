@@ -16,7 +16,7 @@ Public (below):
     lines.py          a chord that splits a contour; runs of collinear strokes joined across contours; hatching of a segment
     regions.py        which way a contour runs, its corners; direction of a primitive at a point; point on a contour (vertex, fillet, side); stroke cut by a region; contour minus region
     cut_shift.py      a chain cut along a line, one side translated, bridges between the two (`cut_and_shift`)
-    offset.py         the parallel of a line, an arc or an involute
+    offset.py         the parallel of a line, an arc or an involute; the bisector of two lines
     distance.py       distance between two boundaries: the nearest pair (`gap`), every local minimum
                       below a threshold, within one boundary too (`gaps`); `Gap`
     axis.py           rectangles covered by strokes, lines that cross them, sides on another's edge, dimension on the axes;
@@ -63,7 +63,7 @@ from .measure import (
 )
 from .regions import is_ccw, contour_corners, point_on_contour, ContourPoint, nearest_point, tangent_at, cut_by, contour_minus, contour_union
 from .cut_shift import cut_and_shift, ShiftedPiece
-from .offset import offset_segment
+from .offset import bisector, offset_segment
 from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
 from .fitting import simplify_points
@@ -88,7 +88,7 @@ __all__ = [
     "track_points",
     "is_ccw", "contour_corners", "point_on_contour", "ContourPoint", "nearest_point", "tangent_at", "cut_by", "contour_minus", "contour_union", "intersections",
     "cut_and_shift", "ShiftedPiece",
-    "offset_segment",
+    "offset_segment", "bisector",
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap",
     "simplify_points", "simplify_spline",

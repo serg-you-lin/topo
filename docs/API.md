@@ -1102,6 +1102,30 @@ would reach its base circle, or passes through its cusp.
 
 ---
 
+### `bisector`
+
+```python
+topo.geometry.bisector(a, b, length=None) -> LineSeg
+```
+
+The line at equal distance from the lines of the two `LineSeg` `a` and `b`.
+
+- **The lines cross.** It starts at the crossing, whether or not the strokes reach it, and runs for
+  `length` inside the angle the two strokes are in. `length` is required: a bisector has no end of its own.
+- **The lines are parallel** (over the longer stroke they stray at most `SAME_POINT`). It is the middle
+  line, in the direction of `a`, over the stretch where the two strokes face each other. `length` is not given.
+
+```python
+axis = topo.geometry.bisector(side_1, side_2, 30)
+walls = [topo.geometry.offset_segment(axis, d) for d in (0.5, -0.5)]   # a channel 1 mm wide
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `length` is missing (or not positive) on crossing lines, or
+given on parallel ones; if a stroke passes through the crossing, so it is in two angles; if two
+parallels do not face each other, or lie on one line.
+
+---
+
 ### `cut_and_shift`
 
 ```python

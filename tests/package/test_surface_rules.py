@@ -112,6 +112,7 @@ DATA = {
     'topo.geometry.contour_minus': ('contour', 'region'),
     'topo.geometry.contour_union': ('contour', 'other'),
     'topo.geometry.offset_segment': ('segment', 'distance'),
+    'topo.geometry.bisector': ('a', 'b', 'length'),
     'topo.geometry.cut_and_shift': ('segments', 'start', 'end', 'shift'),
     'topo.geometry.ShiftedPiece': ('segment', 'kind', 'index'),
     'topo.geometry.intersections': ('a', 'b'),
