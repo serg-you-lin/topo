@@ -1658,6 +1658,10 @@ preview) or for a machine that imports SVG. One colour per role: topo's palette,
 Y is flipped (model Y-up → SVG Y-down). One part = one `<g data-cluster="…">`.
 Built on top of `to_view_model`.
 
+The frame holds everything that is drawn: clusters, overlay, `loose` curves and texts, also
+outside the clusters (leave them out with `include_loose=False`, `include_texts=False`). The width of a
+text is estimated, because it depends on the viewer's font.
+
 `size=None` (default) does **not** write `width`/`height` on the `<svg>`: the image is
 vector and scales to fill the container (or the browser window) — you can zoom it as much as
 you like. Pass `size="800"` to fix the width in px.

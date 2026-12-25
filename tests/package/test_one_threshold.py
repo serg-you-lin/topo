@@ -38,6 +38,8 @@ NOT_THRESHOLDS = {
         "near pairs the matching starts from: the excluded ones are added after, the result is exact, only the speed changes",
     ("topo_pdf/geometry_adapter.py", "num_segments"): "experimental PDF adapter, frozen",
     ("topo_pdf/sanitize.py", "PDF_SNAP"): "experimental PDF adapter, frozen: a format's threshold stays in its adapter",
+    ("topo/io/svg.py", "_GLYPH_WIDTH"):
+        "estimated width of a letter, for the frame of the image: the viewer picks the font, no geometry depends on it",
     ("topo/core/primitives/formula.py", "_INITIAL_PIECES"): "FormulaSeg's adaptive polygon, not by proof",
 }
 

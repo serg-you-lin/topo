@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from ..precision import SAME_POINT
 import html
+import math
 from typing import TYPE_CHECKING, Mapping, Optional, Sequence, Union
 
 from ..model import Result, RoleStyle, as_result
@@ -25,6 +26,10 @@ if TYPE_CHECKING:
     from ..core.primitives.mathseg import MathSeg
     from ..core.readings.network import Network
     from ..model import Cluster, Curve, Document, Edge
+
+
+# Mean width of a sans-serif glyph, in text heights: it only sizes the frame
+_GLYPH_WIDTH = 0.6
 
 
 def _fmt(pts) -> str:
@@ -111,7 +116,7 @@ def to_svg(
         role_styles=role_styles,
     )
 
-    bbox = vm.get("bbox") or _scan_bbox(vm)
+    bbox = _drawn_bbox(vm)
     if bbox is None:
         return '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>'
 
@@ -183,9 +188,14 @@ def save_svg(result: Union[Result, Document, Network, Cluster, Curve, Edge, Math
         f.write(to_svg(result, **kwargs))
 
 
-def _scan_bbox(vm: dict) -> Optional[list]:
-    """bbox from all the points of the view model — fallback when vm['bbox'] is None."""
+def _drawn_bbox(vm: dict) -> Optional[list]:
+    """The box of all that is drawn: every curve and every text. `vm["bbox"]` is not
+    it: for a `Result` it is the box of the clusters, and loose curves may lie
+    outside. How wide a text comes out depends on the viewer's font: estimated."""
     xs, ys = [], []
+    if vm.get("bbox"):
+        xs += vm["bbox"][::2]       # exact, where the points are on chords
+        ys += vm["bbox"][1::2]
 
     def _collect(entry):
         for p in entry.get("points") or []:
@@ -200,6 +210,14 @@ def _scan_bbox(vm: dict) -> Optional[list]:
                 _collect(e)
     for t in vm.get("loose", []):
         _collect(t)
+    for t in vm.get("texts", []):
+        txt = (t.get("text") or "").strip()
+        if txt:
+            (x, y), height = t["position"], t["height"]
+            c, s = math.cos(math.radians(t["rotation"])), math.sin(math.radians(t["rotation"]))
+            width = _GLYPH_WIDTH * height * len(txt)
+            for u, v in ((0, 0), (width, 0), (width, height), (0, height)):
+                xs.append(x + u * c - v * s); ys.append(y + u * s + v * c)
 
     if not xs:
         return None

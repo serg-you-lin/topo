@@ -49,6 +49,46 @@ def _result(path):
     return result
 
 
+class TestFrame(unittest.TestCase):
+    """Whatever is drawn is inside the image."""
+
+    @staticmethod
+    def _frame(item, **options):
+        """(xmin, ymin, xmax, ymax) of the image, Y down."""
+        root = ET.fromstring(topo.experimental.to_svg(item, padding=0, **options))
+        x, y, w, h = map(float, root.get("viewBox").split())
+        return x, y, x + w, y + h
+
+    def setUp(self):
+        line = topo.primitives.LineSeg((50, 0), (80, 0))
+        self.result = topo.heal(topo.load_segments(topo.geometry.rectangle(20, 10) + [line])).faces()
+
+    def test_a_loose_curve_beside_the_clusters(self):
+        self.assertEqual(len(self.result.loose), 1)
+        self.assertEqual(self._frame(self.result), (-10, -5, 80, 5))
+        self.assertEqual(self._frame(self.result, include_loose=False), (-10, -5, 10, 5))
+        self.assertEqual(self._frame(self.result, units="mm"), (-10, -5, 80, 5))
+        # the view model's box is still the clusters'
+        self.assertEqual(topo.experimental.to_view_model(self.result)["bbox"], [-10, -5, 10, 5])
+
+    def test_a_text_beside_the_clusters(self):
+        self.result.texts.append(topo.Text((0, 30), "ABCDE", height=4))
+        xmin, ymin, xmax, ymax = self._frame(self.result, include_loose=False)
+        self.assertEqual((xmin, xmax, ymax - ymin), (-10, 12, 39))      # 5 letters, from Y -5 to 34
+        self.assertEqual(self._frame(self.result, include_loose=False, include_texts=False), (-10, -5, 10, 5))
+
+    def test_a_turned_text(self):
+        self.result.texts.append(topo.Text((0, 0), "ABCDE", height=4, rotation=90))
+        xmin, ymin, xmax, ymax = self._frame(self.result, include_loose=False)
+        self.assertAlmostEqual(ymax - ymin, 17)                         # upwards, from Y -5 to 12
+
+    def test_an_overlay_element_beside_the_clusters(self):
+        (cluster,) = self.result.clusters
+        self.result.promote(self.result.loose[0], cluster, "marks")
+        cluster.overlay.get("marks")[0].role = "mark"
+        self.assertEqual(self._frame(self.result), (-10, -5, 80, 5))
+
+
 class TestBareGeometry(unittest.TestCase):
     """The same things `to_dxf` takes, with no reading in between."""
 
