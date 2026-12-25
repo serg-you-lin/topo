@@ -22,11 +22,11 @@ from shapely.geometry import LineString, Polygon
 from ..primitives.line import LineSeg
 from ..primitives.conics import CircleSeg
 from .intersections import meeting_points
-from .nearest import CURVE_TOLERANCE
+from .nearest import CURVE_TOLERANCE, nearest_in
 from .measure import unit_vector
 from .regions import (
     _JOIN, _at, _ends, _param, _polygon, _polyline, _side, _signed_area, _span, _split,
-    nearest_point,
+    nearest_point, tangent_at,
 )
 
 Point = Tuple[float, float]
@@ -69,27 +69,12 @@ def _unit(v: Point) -> Point:
     return u
 
 
-def _tangent_at(ring: Sequence, point: Point) -> Point:
-    """Direction of travel of the ring at its point nearest `point`."""
-    seg = min(ring, key=lambda s: math.dist(nearest_point([s], point), point))
-    if isinstance(seg, LineSeg):
-        return _unit((seg.end[0] - seg.start[0], seg.end[1] - seg.start[1]))
-    if isinstance(seg, CircleSeg):
-        r = _unit((point[0] - seg.center[0], point[1] - seg.center[1]))
-        return (-r[1], r[0]) if seg.ccw else (r[1], -r[0])
-    span = _span(seg)
-    s = max(0.0, min(span, _param(seg, point)))
-    h = span * 1e-4
-    p0, p1 = _at(seg, max(0.0, s - h)), _at(seg, min(span, s + h))
-    return _unit((p1[0] - p0[0], p1[1] - p0[1]))
-
-
 def _normal_toward(ring: Sequence, point: Point, other: Sequence) -> Point:
     """Normal to the ring `ring` at its point `point`, from the side where the ring
     `other` is: inwards if `ring` contains it, outwards otherwise. The side is
     read from the direction of travel (signed area), exact even where the contour
     is thin or concave."""
-    t = _tangent_at(ring, point)
+    t = tangent_at(ring[nearest_in(ring, point)[0]], point)
     right = (t[1], -t[0])
     outward = right if _signed_area(ring) > 0 else (-right[0], -right[1])
     inside = _side(_polygon(ring), _ends(other[0])[0]) > 0

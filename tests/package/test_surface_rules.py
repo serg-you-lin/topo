@@ -97,6 +97,7 @@ DATA = {
     'topo.geometry.point_on_contour': ('segments', 'point'),
     'topo.geometry.ContourPoint': ('point', 'kind', 'segments', 'turn_deg', 'concave'),
     'topo.geometry.nearest_point': ('segments', 'point'),
+    'topo.geometry.tangent_at': ('segment', 'point'),
     'topo.geometry.gap': ('a', 'b'),
     'topo.geometry.gaps': ('a', 'b'),
     'topo.geometry.simplify_points': ('points',),

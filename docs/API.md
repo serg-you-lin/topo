@@ -798,6 +798,23 @@ where the result falls on the contour, pass it to `point_on_contour`.
 
 ---
 
+### `tangent_at`
+
+```python
+topo.geometry.tangent_at(segment, point) -> (x, y)
+```
+
+The unit direction of travel of the primitive `segment` at its point nearest to `point`,
+from the curve's own derivative. The normal to the left is `(-y, x)`, the one to the right `(y, -x)`.
+It takes one primitive, not a ring: at a joint there are two directions, one for each side.
+At a cusp it is the direction the curve leaves along; at a cusp that is its end, the one it
+arrives along. With the parameter in hand, `segment.derivative_at(t)` is the same direction,
+not of unit length.
+
+**Mutates** nothing.
+
+---
+
 ### `gap`, `Gap`
 
 ```python

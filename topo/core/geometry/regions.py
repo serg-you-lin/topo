@@ -34,7 +34,7 @@ from ..primitives.conics import CircleSeg, is_full_circle
 from ..primitives.trim import sub_segment
 from .integrals import ring_moments
 from .intersections import meeting_points
-from .nearest import CURVE_TOLERANCE, _at, _param, _polyline, _span, nearest_in
+from .nearest import CURVE_TOLERANCE, _at, _param, _polyline, _span, nearest_in, nearest_on
 from .rings import ring_jumps
 from .shape import merge_runs
 
@@ -117,6 +117,35 @@ def end_tangent(seg, at_end: bool) -> Tuple[float, float]:
         dx, dy = bx - ax, by - ay
     n = math.hypot(dx, dy) or 1.0
     return dx / n, dy / n
+
+
+def _tangent_on(seg, t: float, foot: Point) -> Point:
+    """Unit direction of travel of `seg` at `foot`, its point of parameter `t`.
+    Where the curve stands still (a cusp, a doubled control point) the direction
+    it leaves along, at its end the one it arrives along. A spline whose knots
+    do not define it (`t` is nan) has only its polyline: the direction of that."""
+    if math.isnan(t):
+        s = _param(seg, foot)
+        p, q = _at(seg, max(0.0, s - _JOIN)), _at(seg, min(_span(seg), s + _JOIN))
+        n = math.dist(p, q) or 1.0
+        return (q[0] - p[0]) / n, (q[1] - p[1]) / n
+    t0, t1 = seg.t_range
+    d = seg.derivative_at(t)
+    if math.hypot(*d) * (t1 - t0) <= FLOAT_NOISE * segment_length(seg):
+        step = 10 * FLOAT_NOISE * (t1 - t0)   # past the still point, still on it to the eye
+        d = seg.derivative_at(t + step if t + step <= t1 else t1 - step)
+    n = math.hypot(*d)
+    return d[0] / n, d[1] / n
+
+
+def tangent_at(segment, point: Point) -> Point:
+    """
+    The unit direction of travel of the primitive `segment` at its point
+    nearest `point`, from the curve's own derivative. Turned by 90 degrees,
+    `(-y, x)`, it is the normal to the left. At a cusp, the direction the
+    curve leaves along.
+    """
+    return _tangent_on(segment, *nearest_on(segment, point))
 
 
 def _signed_area(ring: Sequence) -> float:
@@ -250,9 +279,10 @@ def translation_meeting(constraints: Sequence[Tuple[Point, object, int]]) -> Opt
         rows, worst = [], 0.0
         for point, curve, sign in constraints:
             x = (point[0] + sign * t[0], point[1] + sign * t[1])
-            foot = nearest_point([curve], x)
+            at, foot = nearest_on(curve, x)
             worst = max(worst, math.dist(x, foot))
-            n = _normal(curve, foot)
+            u = _tangent_on(curve, at, foot)
+            n = (-u[1], u[0])
             rows.append((sign * n[0], sign * n[1], n[0] * (foot[0] - x[0]) + n[1] * (foot[1] - x[1])))
         if worst <= FLOAT_NOISE:
             return t
@@ -266,18 +296,6 @@ def translation_meeting(constraints: Sequence[Tuple[Point, object, int]]) -> Opt
             return None
         t = (t[0] + (vx * myy - vy * mxy) / det, t[1] + (mxx * vy - mxy * vx) / det)
     return None
-
-
-def _normal(seg, foot: Point) -> Point:
-    """The unit normal of `seg` at `foot`, a point of it."""
-    if isinstance(seg, CircleSeg):
-        dx, dy = foot[0] - seg.center[0], foot[1] - seg.center[1]
-    else:
-        s = _param(seg, foot)
-        p, q = _at(seg, max(0.0, s - _JOIN)), _at(seg, min(_span(seg), s + _JOIN))
-        dx, dy = -(q[1] - p[1]), q[0] - p[0]
-    length = math.hypot(dx, dy) or 1.0
-    return dx / length, dy / length
 
 
 # --- A stretch cut by a region ---

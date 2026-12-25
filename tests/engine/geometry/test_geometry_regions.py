@@ -60,6 +60,52 @@ class TestIsCcw(unittest.TestCase):
                 g.is_ccw(segments)
 
 
+class TestTangentAt(unittest.TestCase):
+
+    CURVES = {"line": LineSeg((1, 2), (7, -3)), "arc": CircleSeg((2, 1), 5, 0.3, 2.0, False),
+              "circle": g.circle(4)[0], "ellipse": g.ellipse(60, 20, angle=30)[0],
+              "spline": g.bezier([(0, 0), (10, 30), (40, -20), (50, 10)])[0],
+              "parabola": g.parabola(10, 8)[0], "hyperbola": g.hyperbola(10, 8, 3)[0],
+              "involute": g.involute(10, 2, start=0.5)[0], "clothoid": g.clothoid(30, 40)[0],
+              "formula": g.archimedean_spiral(5, 9, start=1)[0]}
+
+    def assertDirection(self, got, wanted, delta):
+        self.assertAlmostEqual(math.hypot(*got), 1.0, delta=1e-12)
+        n = math.hypot(*wanted)
+        self.assertLess(math.dist(got, (wanted[0] / n, wanted[1] / n)), delta)
+
+    def test_the_derivative_along_every_primitive_both_ways(self):
+        for name, curve in self.CURVES.items():
+            for seg in (curve, curve.reversed()):
+                t0, t1 = seg.t_range
+                for k in range(1, 40):
+                    t = t0 + (t1 - t0) * k / 40
+                    with self.subTest(name, k=k):
+                        self.assertDirection(g.tangent_at(seg, seg.point_at(t)), seg.derivative_at(t), 1e-6)
+
+    def test_perpendicular_to_the_way_to_a_point_off_the_curve(self):
+        for name, curve in self.CURVES.items():
+            t0, t1 = curve.t_range
+            foot, (dx, dy) = curve.point_at((t0 + t1) / 2), curve.derivative_at((t0 + t1) / 2)
+            n = math.hypot(dx, dy)
+            off = (foot[0] - 0.1 * dy / n, foot[1] + 0.1 * dx / n)
+            with self.subTest(name):
+                self.assertDirection(g.tangent_at(curve, off), (dx, dy), 1e-6)
+
+    def test_where_the_derivative_is_zero(self):
+        # leaves along (1, 0), arrives along (0, 1), both ends with a doubled control point
+        still = g.bezier([(0, 0), (0, 0), (10, 0), (10, 10), (10, 10)])[0]
+        self.assertDirection(g.tangent_at(still, (0, 0)), (1, 0), 1e-4)
+        self.assertDirection(g.tangent_at(still, (10, 10)), (0, 1), 1e-4)
+        # a cycloid's cusp at 2π: comes down, leaves upwards
+        cycloid = g.trochoid(5, 5, 9, start=3)[0]
+        self.assertDirection(g.tangent_at(cycloid, (10 * math.pi, 0)), (0, 1), 1e-3)
+
+    def test_a_spline_with_no_valid_knots_has_the_direction_of_its_polyline(self):
+        broken = BSplineSeg(degree=3, control_points=[(0, 0), (5, 5), (10, 10), (20, 20)], knots=[])
+        self.assertDirection(g.tangent_at(broken, (7, 7)), (1, 1), 1e-9)
+
+
 class TestIntersections(unittest.TestCase):
 
     def test_line_line(self):
