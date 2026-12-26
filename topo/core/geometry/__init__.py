@@ -26,6 +26,7 @@ Public (below):
                       the vertices of an open trace
     lines.py          also: strokes grouped by line
     fitting.py        points back to primitives: lines, arcs, conics, splines within a tolerance (`simplify_points`)
+    beziers.py        any primitive as Bézier curves of degree 1 to 3, exact or within a tolerance (`bezier_pieces`)
     knot_removal.py   a spline with fewer control points within a guaranteed deviation (`simplify_spline`)
     recognize.py      which line, conic, involute or clothoid a primitive is, with its numbers and the deviation (`recognize`, `fit_involute`, `fit_clothoid`);
                       the coefficients of a polynomial's graph (`polynomial_coefficients`)
@@ -70,6 +71,7 @@ from .intersections import intersections, Intersection, overlaps, Overlap
 from .distance import gap, gaps, Gap
 from .hausdorff import hausdorff
 from .fitting import simplify_points
+from .beziers import bezier_pieces
 from .knot_removal import simplify_spline
 from .recognize import Recognition, fit_clothoid, fit_involute, polynomial_coefficients, recognize
 from .axis import (
@@ -94,7 +96,7 @@ __all__ = [
     "offset_segment", "bisector",
     "Intersection", "overlaps", "Overlap",
     "gap", "gaps", "Gap", "hausdorff",
-    "simplify_points", "simplify_spline",
+    "simplify_points", "simplify_spline", "bezier_pieces",
     "recognize", "fit_involute", "fit_clothoid", "Recognition", "polynomial_coefficients",
     "covered_rectangles", "CoveredRectangle", "spanning_lines", "sides_on_border", "axis_aligned_share",
     "axis_lines", "AxisLine",

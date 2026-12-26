@@ -106,6 +106,7 @@ DATA = {
     'topo.geometry.hausdorff': ('a', 'b'),
     'topo.geometry.simplify_points': ('points',),
     'topo.geometry.simplify_spline': ('spline',),
+    'topo.geometry.bezier_pieces': ('segment',),
     'topo.geometry.recognize': ('segment',),
     'topo.geometry.fit_involute': ('curve',),
     'topo.geometry.fit_clothoid': ('curve',),

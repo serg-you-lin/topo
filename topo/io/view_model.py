@@ -7,8 +7,8 @@ overlay, loose curves) + role + colour, ready to draw.
 Outside the stable 1.0: the viewer is `topo.experimental`.
 
 It is the counterpart of `to_json` (which gives only facts, no coordinates).
-`to_svg` and any external front-end consume it (a JS dashboard that renders
-with SVG/Canvas).
+An external front-end consumes it (a JS dashboard that renders with
+SVG/Canvas). `to_svg` does not: it draws the primitives themselves.
 
 All the geometry is **discretized to polylines** (lists of `[x, y]` points):
 arcs, circles and splines are flattened. An overlay element carrying `center` +
@@ -70,18 +70,24 @@ def _contour_entry(contour, tolerance: float, role_styles: Mapping[str, RoleStyl
     return {"role": _role_str(role), "color": _color(role, role_styles), "points": pts, "closed": True}
 
 
+def _scalar_fields(item) -> dict:
+    """The scalars, texts and points of an overlay element's `to_dict()`, if it has one."""
+    out = {}
+    if callable(getattr(item, "to_dict", None)):
+        for key, value in item.to_dict().items():
+            if isinstance(value, (str, int, float, bool)) or value is None:
+                out[key] = value
+            elif isinstance(value, (tuple, list)) and all(isinstance(v, (int, float)) for v in value):
+                out[key] = [round(v, 4) for v in value]
+    return out
+
+
 def _feature_entries(item, tolerance: float, role_styles: Mapping[str, RoleStyle]) -> list:
     """An overlay element → one entry per contour: role, colour, points, `closed`
     (`model.feature_closed`), plus the scalar fields of its `to_dict()` if it has
     one (a renderer draws a true circle if it finds `center` + `diameter`)."""
     role = getattr(item, "role", None)
-    extra = {}
-    if callable(getattr(item, "to_dict", None)):
-        for key, value in item.to_dict().items():
-            if isinstance(value, (str, int, float, bool)) or value is None:
-                extra[key] = value
-            elif isinstance(value, (tuple, list)) and all(isinstance(v, (int, float)) for v in value):
-                extra[key] = [round(v, 4) for v in value]
+    extra = _scalar_fields(item)
     entries = []
     for contour in _feature_contours(item):
         c_role = feature_role(contour, role) or ContourRole.UNKNOWN

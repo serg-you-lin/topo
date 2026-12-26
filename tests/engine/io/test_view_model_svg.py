@@ -9,6 +9,7 @@ engravings: snapbend tests/flat/test_view_model_svg.py.
 """
 
 import json
+import math
 import re
 import unittest
 import xml.etree.ElementTree as ET
@@ -17,7 +18,10 @@ import topo
 import topo_dxf
 from topo.model import Overlay
 from topo import to_shapely
+from topo.primitives import (BSplineSeg, CircleSeg, ClothoidSeg, EllipseSeg, FormulaSeg, HyperbolaSeg, LineSeg,
+                             ParabolaSeg)
 from tests.paths import DATA
+from tests.svg_reader import drawn_curves
 
 EXAMPLES = DATA
 MULTI_PART   = EXAMPLES / "golden_faces" / "example_4_polylines.dxf"
@@ -108,7 +112,7 @@ class TestBareGeometry(unittest.TestCase):
                 self.assertEqual({e["role"] for e in vm["loose"]}, {"unknown" if name == "segments" else "axis"})
                 self.assertEqual(vm["bbox"], [37, -3, 43, 3] if name == "curve" else [-10, -5, 43, 5])
                 root = ET.fromstring(topo.experimental.to_svg(item))
-                drawn = [e for e in root.iter() if e.tag.rsplit("}")[-1] in ("polyline", "polygon", "circle")]
+                drawn = [e for e in root.iter() if e.tag.rsplit("}")[-1] in ("path", "circle")]
                 self.assertEqual(len(drawn), count)
 
     def test_a_curve_beside_a_cluster_is_in_the_frame(self):
@@ -188,14 +192,20 @@ class TestToSvg(unittest.TestCase):
 
     def test_has_viewbox_and_geometry(self):
         self.assertIn("viewBox=", self.svg)
-        self.assertRegex(self.svg, r"<(polygon|polyline|circle)\b")
+        self.assertRegex(self.svg, r"<(path|circle)\b")
 
     def test_overlay_circles_render_as_circles_by_default(self):
         self.assertIn("<circle", self.svg)
 
-    def test_overlay_circles_as_polygons_when_disabled(self):
-        svg = topo.experimental.to_svg(self.result, true_circles=False)
-        self.assertEqual(svg.count("<circle"), 0)
+    def test_the_circle_an_element_declares_or_its_own_segments(self):
+        (cluster,) = topo.heal(topo.load_segments(topo.geometry.rectangle(20, 10))).faces().clusters
+        hexagon = topo.model.ClosedCurve("my_circle", topo.geometry.regular_polygon(6, 2))
+        cluster.overlay = Overlay()
+        cluster.overlay.attach("my_circles", [_Mark(hexagon, (0, 0), 4)])
+        declared = drawn_curves(topo.experimental.to_svg(cluster))[1]
+        self.assertEqual([type(s).__name__ for s in declared], ["CircleSeg"])
+        own = drawn_curves(topo.experimental.to_svg(cluster, true_circles=False))[1]
+        self.assertEqual([type(s).__name__ for s in own], ["LineSeg"] * 6)
 
     def test_one_group_per_part(self):
         self.assertEqual(len(re.findall(r'data-cluster="', self.svg)), 4)
@@ -207,6 +217,80 @@ class TestToSvg(unittest.TestCase):
     def test_empty_result_returns_valid_svg(self):
         empty = topo.Result(clusters=[], errors=["boom"])
         ET.fromstring(topo.experimental.to_svg(empty))
+
+
+class TestCurvesAreCurves(unittest.TestCase):
+    """The image read back (`svg_reader`) is topo's geometry within the tolerance,
+    with no polyline in it."""
+
+    POINTS = [(0, 0), (10, 30), (30, -20), (40, 10), (60, 0)]
+    KNOTS = [0, 0, 0, 0, 0.5, 1, 1, 1, 1]
+    CURVES = {      # primitive, the commands that draw it
+        "line": (LineSeg((1, 2), (30.123456, -4)), "L"),
+        "arc": (CircleSeg((5, 5), 30, 0.3, 2.0), "A"),
+        "clockwise arc": (CircleSeg((5, 5), 30, 1.0, -2.5, ccw=False), "A"),
+        "almost half a turn": (CircleSeg((0, 0), 1000, 0.1, 0.1 + math.pi - 1e-7), "A"),
+        "almost a whole turn": (CircleSeg((0, 0), 1000, 0.1, 0.1 - 1e-4), "A"),
+        "flat arc": (CircleSeg((0, -1e6), 1e6, 1.5707, 1.5709), "A"),
+        "ellipse": (EllipseSeg((3, 4), (20, 10), 0.4, 0, 2 * math.pi), "A"),
+        "thin ellipse round its tip": (EllipseSeg((3, 4), (200, 100), 0.001, -0.8, 0.7), "A"),
+        "axis given as the short one": (EllipseSeg((3, 4), (2, 1), 9.0, 2.0, -1.0, ccw=False), "A"),
+        "cubic spline": (BSplineSeg(3, POINTS, KNOTS), "C"),
+        "quadratic spline": (BSplineSeg(2, POINTS, [0, 0, 0, 1, 2, 3, 3, 3]), "Q"),
+        "parabola": (ParabolaSeg((0, 0), (0, 5), -20, 13), "Q"),
+        "rational spline": (BSplineSeg(3, POINTS, KNOTS, [1, 5, 0.3, 2, 1]), "C"),
+        "hyperbola": (HyperbolaSeg((0, 0), (10, 0), 0.7, -2, 1.5), "C"),
+        "clothoid": (ClothoidSeg((0, 0), 0.3, 50, -90, 120), "C"),
+        "involute": (topo.geometry.involute(20, 3)[0], "C"),
+        "formula": (FormulaSeg("t", "10 * sin(t)", 0, 9), "C"),
+    }
+
+    def _stray(self, segments, drawn, tolerance):
+        return topo.geometry.hausdorff(segments, drawn, tolerance=tolerance / 20).distance
+
+    def test_every_primitive(self):
+        for name, (segment, command) in self.CURVES.items():
+            for tolerance in (0.1, 0.001):
+                with self.subTest(name, tolerance=tolerance):
+                    svg = topo.experimental.to_svg(segment, tolerance=tolerance)
+                    (d,) = re.findall(r'd="([^"]*)"', svg)
+                    self.assertEqual(set(re.findall("[A-Y]", d)), {"M", command})
+                    (drawn,) = drawn_curves(svg)
+                    self.assertLessEqual(self._stray(segment, drawn, tolerance), tolerance)
+
+    def test_a_circle_is_a_circle(self):
+        svg = topo.experimental.to_svg(topo.geometry.circle(3, center=(40, 0.5)))
+        self.assertIn('<circle cx="40" cy="0.5" r="3"', svg)
+        self.assertNotIn("<path", svg)
+
+    def test_drawings(self):
+        for name in ("golden_faces/quadro_fori_spline.DXF", "golden_faces/poly_spline_part.DXF",
+                     "golden_faces/flangia_scantonata.DXF"):
+            doc = topo_dxf.load_dxf(str(DATA / name))
+            drawn = drawn_curves(topo.experimental.to_svg(doc))
+            self.assertEqual(len(drawn), len(doc.edges))
+            for edge, curves in zip(doc.edges, drawn):
+                self.assertLessEqual(self._stray(edge.segment, curves, 0.001), 0.001, name)
+
+    def test_a_contour_is_one_closed_path(self):
+        shape = topo.geometry.rounded_rectangle(40, 20, 5)
+        (cluster,) = topo.heal(topo.load_segments(shape)).faces().clusters
+        svg = topo.experimental.to_svg(cluster)
+        (d,) = re.findall(r'd="([^"]*)"', svg)
+        self.assertEqual((d.count("M"), d.count("L"), d.count("A"), d[-1]), (1, 4, 4, "Z"))
+        self.assertLessEqual(self._stray(shape, drawn_curves(svg)[0], 0.001), 0.001)
+
+    def test_a_jump_is_not_drawn_over(self):
+        broken = [LineSeg((0, 0), (10, 0)), LineSeg((10, 0.5), (10, 10)), LineSeg((10, 10), (0, 0))]
+        svg = topo.experimental.to_svg(topo.model.ClosedCurve("unknown", broken))
+        self.assertIn('d="M0 0L10 0M10 0.5L10 10L0 0"', svg)
+
+    def test_the_tolerance_sets_the_decimals(self):
+        line = LineSeg((0, 0), (1 / 3, 1))
+        for tolerance, x in ((0.1, "0.33"), (0.001, "0.3333"), (1e-5, "0.333333")):
+            self.assertIn(f"L{x} 1", topo.experimental.to_svg(line, tolerance=tolerance))
+        with self.assertRaises(ValueError):
+            topo.experimental.to_svg(line, tolerance=0)
 
 
 if __name__ == "__main__":

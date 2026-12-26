@@ -1099,6 +1099,35 @@ or a weight is not positive.
 
 ---
 
+### `bezier_pieces`
+
+```python
+topo.geometry.bezier_pieces(segment, *, tolerance=SAME_POINT) -> list[list[Point]]
+```
+
+Any primitive as Bézier curves head to tail, for a surface that draws lines, quadratics and cubics (SVG, a canvas,
+a font). Each piece is the list of its control points: 2 a line, 3 a quadratic, 4 a cubic; never weights.
+
+| primitive | pieces |
+|---|---|
+| line, parabola, spline without weights of degree 1 to 3 | the same curve, one piece per knot span |
+| circle, ellipse, arcs, hyperbola, spline with weights or of degree over 3, clothoid, involute, formula | cubics within `tolerance`, tangent to the curve where they meet |
+
+The distance is proved, not sampled. Exceptions: a formula around a point where it has no bounded derivative gets
+short lines instead (each within `tolerance`), and past 30 halvings (a pole) the halving stops without proof.
+The first point and the last are the ends of the segment. A spline
+whose knots do not define it gives the lines of its polygon.
+
+```python
+for piece in topo.geometry.bezier_pieces(spline):
+    command = {2: "lineTo", 3: "quadraticCurveTo", 4: "bezierCurveTo"}[len(piece)]
+```
+
+**Mutates** nothing. **Raises** `ValueError` if `tolerance` is not positive or a weight is not, `TypeError` if
+`segment` is not a primitive.
+
+---
+
 ### `cut_by`
 
 ```python
@@ -1610,8 +1639,8 @@ topo.experimental.to_view_model(
 
 `Result` → **rendering-oriented** JSON dictionary: the coordinates of
 *every* feature + role + hex colour. It is the geometric counterpart of `to_json` (which gives
-metadata only). It is consumed by `to_svg` and would be consumed by an external front-end
-(a JS dashboard that draws with SVG/Canvas).
+metadata only). It is for an external front-end
+(a JS dashboard that draws with SVG/Canvas). `to_svg` does not go through it: it draws the curves.
 
 All the geometry is **discretised to polylines** (`points: [[x, y], …]`):
 arcs, circles, splines flattened. The overlay sits under `features`, by name
@@ -1637,12 +1666,12 @@ It does not mutate `result`, does not raise on an invalid `result` (the dict com
 ```python
 topo.experimental.to_svg(
     result: Result | Document | Network | bare geometry,
-    tolerance=SAME_POINT,              # topo.precision, 0.001
+    tolerance=SAME_POINT,     # topo.precision, 0.001: how far a drawn curve may be from topo's
     include_loose=True,
     include_texts=True,
     padding=0.03,
     background="#1e1e1e",     # None = transparent
-    true_circles=True,        # an entry with center + diameter → <circle>
+    true_circles=True,        # an overlay element with center + diameter → that circle; False = its segments
     stroke_width=None,        # None = auto (bbox diagonal / 400)
     size=None,                # None = no width/height → scales to the container
     units=None,               # "mm" = SVG at real scale, 1 unit = 1 mm
@@ -1656,7 +1685,20 @@ SVG renderer of the model — for visualisation (UI/report/
 preview) or for a machine that imports SVG. One colour per role: topo's palette, with the caller's `role_styles` laid over it
 . The
 Y is flipped (model Y-up → SVG Y-down). One part = one `<g data-cluster="…">`.
-Built on top of `to_view_model`.
+
+**Every curve is written as a curve**, never as a polyline:
+
+| topo | SVG | |
+|---|---|---|
+| line | `L` | the same curve |
+| circle | `<circle>` (inside a contour: `A`) | the same curve |
+| arc, ellipse, ellipse arc | `A`, cut at the ends of the axes | the same curve |
+| parabola, spline without weights of degree 1 to 3 | `Q`, `L`, `Q`, `C` | the same curve |
+| spline with weights or of degree over 3, hyperbola, clothoid, involute, formula | `C` (`geometry.bezier_pieces`) | within `tolerance` |
+
+`tolerance` includes the rounding of the coordinates, and sets their decimals: 4 at 0.001, 2 at 0.1. "The same
+curve" means up to that rounding. A contour is one `<path>`; where two of its segments do not meet the path
+stops and starts again, as in `topo_dxf.to_dxf`.
 
 The frame holds everything that is drawn: clusters, overlay, `loose` curves and texts, also
 outside the clusters (leave them out with `include_loose=False`, `include_texts=False`). The width of a
@@ -1668,8 +1710,6 @@ you like. Pass `size="800"` to fix the width in px.
 
 `units="mm"` produces an SVG **at real scale** (`width="…mm"`, padding and background
 at zero) for those who import SVG into software that wants 1 unit = 1 mm.
-**Warning:** arcs, circles and splines stay discretised to polylines — when
-the exact curve matters (smooth circles, toleranced dimensions) use `topo_dxf.to_dxf`, not the SVG.
 
 An invalid `result` is drawn all the same. `allow_invalid=False` →
 `ValueError`, same contract as `topo_dxf.to_dxf`.
