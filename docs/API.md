@@ -1422,6 +1422,10 @@ styles stay apart.
 - Pieces that continue one another are judged together: if one is farther than
   `distance` from the one that stays, none is touched. A curve written as short
   strokes and a staircase stay as drawn.
+- At a step the side turns and comes back. Where it only turns there is a corner, and
+  it stays however small the angle: two pieces that touch are one only if aligned
+  within 0.001 mm.
+- A notch as deep as a step is a step: keep `distance` below the smallest notch meant.
 - A contour that would cross itself, or another contour, stays as drawn.
 
 **Returns** a new `Result`; `notes` gains `sides-rejoined` (where, how large the

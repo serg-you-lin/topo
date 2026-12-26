@@ -85,6 +85,12 @@ class TestSteps(unittest.TestCase):
         self.assertEqual(len(outer.segments), 6)
         self.assertEqual(codes(result.notes), codes(read(stepped(80, 0.2)).notes))
 
+    def test_a_slanted_step_longer_than_distance(self):
+        # the piece between is 0.4 long and the step 0.01: it turns and comes back
+        for x in (20, 80):
+            outer, _ = one(ring((0, 0), (x, 0), (x + 0.4, 0.01), (100, 0.01), (100, 50), (0, 50)))
+            self.assertEqual(len(outer.segments), 4)
+
     def test_a_detached_short_side_is_closed_by_heal_first(self):
         drawn = stepped(80, 0.02)
         del drawn[1]
@@ -129,6 +135,24 @@ class TestLeftAsDrawn(unittest.TestCase):
         # neighbours are 0.027 apart: two by two they would all merge
         points = [(20 * math.cos(math.radians(2 * k)), 20 * math.sin(math.radians(2 * k))) for k in range(180)]
         self.assertEqual(self.left(ring(*points)), 1)
+
+    def test_a_corner_however_small(self):
+        for h in (0.01, -0.01, 0.04):
+            for x in (20, 50, 80):
+                self.assertEqual(self.left(ring((0, 0), (x, h), (100, 0), (100, 50), (0, 50)), distance=0.1), 1, (h, x))
+
+    def test_two_pieces_aligned_are_one(self):
+        self.assertEqual(len(rejoin_ring(ring((0, 0), (30, 0.0005), (100, 0), (100, 50), (0, 50)), [], 0.05).segments), 4)
+
+    def test_the_last_stroke_of_a_curve_beside_a_side(self):
+        # a corner of radius 5 in strokes of 3 degrees: the last ones are within distance of the side
+        strokes = [(95 + 5 * math.sin(math.radians(3 * k)), 5 - 5 * math.cos(math.radians(3 * k))) for k in range(31)]
+        self.assertGreater(self.left(ring((0, 0), *strokes, (100, 50), (0, 50))), 0)
+
+    def test_two_splines_that_meet_at_an_angle(self):
+        short = BSplineSeg(3, [(0, 0), (0.2, 0.01), (0.4, 0.02), (0.6, 0.03)], [0, 0, 0, 0, 1, 1, 1, 1])
+        long = BSplineSeg(3, [(0.6, 0.03), (4, 0.4), (7, 1), (10, 3)], [0, 0, 0, 0, 1, 1, 1, 1])
+        self.assertEqual(self.left([short, long, LineSeg(start=(10, 3), end=(0, 10)), LineSeg(start=(0, 10), end=(0, 0))]), 1)
 
     def test_the_two_sides_of_a_slot(self):
         self.assertEqual(self.left(ring((0, 0), (100, 0), (100, 50), (50.3, 50), (50.3, 10), (50, 10), (50, 50), (0, 50)),

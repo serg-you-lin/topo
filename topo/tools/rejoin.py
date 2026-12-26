@@ -39,7 +39,9 @@ def rejoin_sides(result: Result, *, distance: float) -> Result:
 
     The pieces that continue one another are judged all together: if one of them
     is farther than `distance` from the one that stays, none is touched. So a
-    curve written as short strokes and a staircase stay as drawn. A contour that
+    curve written as short strokes and a staircase stay as drawn. At a step the
+    side turns and comes back; where it only turns there is a corner, and it stays
+    however small the angle, unless within `SAME_POINT`. A contour that
     would cross itself or another contour stays as drawn too.
 
     What was done is in `notes`: `sides-rejoined` (where, and how large the
@@ -111,6 +113,6 @@ def _notes(rings: List[RejoinedRing], distance: float) -> List[Diagnostic]:
         notes.append(Diagnostic(
             "sides-left", f"{plural(len(left), 'row', 'rows')} of nearly aligned curves left as drawn",
             points=[m.at for m in left],
-            notes=["the row turns or climbs beyond distance, or the merged curve would not meet what stands beside it"],
+            notes=["the row turns without coming back or climbs beyond distance, or the merged curve would not meet what stands beside it"],
             level="note"))
     return notes

@@ -6,7 +6,8 @@ side drawn in two pieces with a step of a few hundredths between them.
 
 A row of such curves is judged whole, from the longest: a row that keeps
 turning is a curve written as points, one that keeps climbing a staircase, and
-neither is a side drawn in pieces.
+neither is a side drawn in pieces. At a step the side turns and comes back; at
+a corner it only turns, however small the angle, and the corner stays.
 
 Pure: primitives only, no format.
 """
@@ -76,8 +77,8 @@ def rejoin_ring(segments: Sequence, styles: Sequence, distance: float) -> Rejoin
     the row slides along the side after it, its shape untouched.
 
     A row stays as drawn (`left`) if not all of it is within `distance` of the
-    curve that stays, or if the corner beside it cannot be closed; every row does
-    if the ring would cross itself.
+    curve that stays, if it turns without coming back, or if the corner beside it
+    cannot be closed; every row does if the ring would cross itself.
     """
     segs = list(segments)
     looks = list(styles) + [None] * (len(segs) - len(styles))
@@ -212,7 +213,7 @@ def _continues(a, b, length_a: float, length_b: float, distance: float) -> bool:
 def _kept(segs: list, row: _Row, distance: float):
     """((curve, carrier), offset, at) of `row`: `carrier` is the curve that stays
     carried on over the whole row. The first is None if the row is not within
-    `distance` of it."""
+    `distance` of it, or turns without coming back."""
     lengths = {k: segment_length(segs[k]) for k in row.members}
     longest = max(lengths.values())
     tied = [k for k in row.members if longest - lengths[k] <= FLOAT_NOISE]
@@ -235,6 +236,8 @@ def _kept(segs: list, row: _Row, distance: float):
     offset = offsets[worst]
     if offset > distance + FLOAT_NOISE:
         return None, offset, at
+    if offset > SAME_POINT and len(row.span) < len(segs) and not _comes_back([segs[k] for k in row.span], carrier):
+        return None, offset, at
     moved = len(tied) > 1 and offset > FLOAT_NOISE
     if moved:
         curve = _mean([segs[k] for k in tied], curve, carrier)
@@ -243,6 +246,20 @@ def _kept(segs: list, row: _Row, distance: float):
         if carrier is None:
             return None, offset, at
     return (None if moved else keep, curve, carrier), offset, at
+
+
+def _comes_back(span: list, carrier) -> bool:
+    """The row runs along `carrier` at both ends and turns away only between them:
+    the greater part of the largest turn is taken back."""
+    turns = [_turned(seg, carrier) for seg in span]
+    return len(turns) > 2 and 2 * max(turns[0], turns[-1]) <= max(turns[1:-1])
+
+
+def _turned(seg, carrier) -> float:
+    """Angle (radians, no sign) between `seg` at its middle and `carrier` beside it."""
+    middle, (x, y) = _middle(seg)
+    ux, uy = carrier.derivative_at(nearest_on(carrier, middle)[0])
+    return abs(math.atan2(ux * y - uy * x, ux * x + uy * y))
 
 
 def _mean(tied: list, curve, carrier):
