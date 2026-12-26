@@ -154,6 +154,19 @@ class TestLeftAsDrawn(unittest.TestCase):
         long = BSplineSeg(3, [(0.6, 0.03), (4, 0.4), (7, 1), (10, 3)], [0, 0, 0, 0, 1, 1, 1, 1])
         self.assertEqual(self.left([short, long, LineSeg(start=(10, 3), end=(0, 10)), LineSeg(start=(0, 10), end=(0, 0))]), 1)
 
+    def test_a_corner_found_only_roughly(self):
+        # the ellipse beside grazes the arc that stays: their meeting is found 1e-4 off, and the contour would open there
+        def on(r, a):
+            return (r * math.cos(a), r * math.sin(a))
+        beside = EllipseSeg(center=(0, -19.9999), major_axis=(12, 0), ratio=10 / 12,
+                            start_param=QUARTER + 0.04, end_param=0, ccw=False)
+        start, end = beside.endpoints()
+        r, turn = math.hypot(*start), math.atan2(start[1], start[0]) + 2 * math.pi
+        self.assertEqual(self.left([
+            CircleSeg(center=(0, 0), radius=10, start_angle=1.7, end_angle=3.5), LineSeg(start=on(10, 3.5), end=on(r, 3.5)),
+            CircleSeg(center=(0, 0), radius=r, start_angle=3.5, end_angle=turn), beside,
+            LineSeg(start=end, end=(30, -20)), LineSeg(start=(30, -20), end=(30, 20)), LineSeg(start=(30, 20), end=on(10, 1.7))]), 1)
+
     def test_the_two_sides_of_a_slot(self):
         self.assertEqual(self.left(ring((0, 0), (100, 0), (100, 50), (50.3, 50), (50.3, 10), (50, 10), (50, 50), (0, 50)),
                                    distance=0.5), 0)

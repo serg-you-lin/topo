@@ -366,7 +366,8 @@ def _smooth(a, b, distance: float) -> bool:
 
 
 def _nearest_hit(carrier, other, point: Point) -> Optional[Tuple[Point, float]]:
-    """(point, parameter on `other`) of the meeting nearest `point`, on the true curves."""
+    """(point, parameter on `other`) of the meeting nearest `point`, on the true
+    curves; None if there is none, or where they graze and it is not found exactly."""
     hits = [h for h in intersections(carrier, other) if not (math.isnan(h.t_a) or math.isnan(h.t_b))]
     if not hits:
         return None
@@ -376,21 +377,23 @@ def _nearest_hit(carrier, other, point: Point) -> Optional[Tuple[Point, float]]:
     return _met(carrier, other, hit.t_a, hit.t_b)
 
 
-def _met(a, b, u: float, v: float) -> Tuple[Point, float]:
+def _met(a, b, u: float, v: float) -> Optional[Tuple[Point, float]]:
     """Newton on a(u) = b(v) from a meeting that `intersections` gives only within
-    `SAME_POINT`; it stops when a step no longer brings the two closer."""
+    `SAME_POINT`; it stops when a step no longer brings the two closer. None if
+    the two are still apart there: a contour closed on it would be open."""
     p, q = a.point_at(u), b.point_at(v)
     while True:
         (ax, ay), (bx, by) = a.derivative_at(u), b.derivative_at(v)
         dx, dy, det = q[0] - p[0], q[1] - p[1], ay * bx - ax * by
         if det == 0:
-            return q, v
+            break
         nu = min(max(u + (dy * bx - dx * by) / det, a.t_range[0]), a.t_range[1])
         nv = min(max(v + (ax * dy - ay * dx) / det, b.t_range[0]), b.t_range[1])
         np, nq = a.point_at(nu), b.point_at(nv)
         if math.dist(np, nq) >= math.dist(p, q) / 2:
-            return q, v
+            break
         u, v, p, q = nu, nv, np, nq
+    return (q, v) if math.dist(p, q) <= FLOAT_NOISE else None
 
 
 def _slid(carrier, n, m: LineSeg):
