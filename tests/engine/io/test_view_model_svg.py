@@ -146,7 +146,8 @@ class TestViewModel(unittest.TestCase):
 
     def test_part_outer_geometry(self):
         cluster = self.vm["clusters"][0]
-        self.assertGreaterEqual(len(cluster["outer"]["points"]), 3)
+        self.assertGreaterEqual(len(cluster["outer"]["curves"]), 1)
+        self.assertNotIn("points", cluster["outer"])
         self.assertTrue(cluster["outer"]["closed"])
         self.assertEqual(cluster["outer"]["color"], "#00ff00")  # green = outer
 
@@ -160,12 +161,6 @@ class TestViewModel(unittest.TestCase):
         self.assertGreater(m["diameter"], 0)
         self.assertEqual(len(m["center"]), 2)
 
-    def test_every_point_is_xy_pair(self):
-        for cluster in self.vm["clusters"]:
-            for pt in cluster["outer"]["points"]:
-                self.assertEqual(len(pt), 2)
-                self.assertIsInstance(pt[0], (int, float))
-
     def test_toggles_drop_sections(self):
         vm = topo.experimental.to_view_model(self.result, include_loose=False,
                                  include_texts=False)
@@ -178,6 +173,46 @@ class TestViewModel(unittest.TestCase):
         self.assertFalse(vm["is_valid"])
         self.assertEqual(vm["clusters"], [])
         self.assertIsNone(vm["bbox"])
+
+
+class TestViewModelCurves(unittest.TestCase):
+    """Each primitive travels with its type and numbers, and can be drawn from them."""
+
+    @staticmethod
+    def _entry(segment, **options):
+        (entry,) = topo.experimental.to_view_model(segment, **options)["loose"]
+        (curve,) = json.loads(json.dumps(entry))["curves"]
+        return curve
+
+    def test_the_words_of_load_geometry(self):
+        for name in ("line", "arc", "clockwise arc", "ellipse", "axis given as the short one"):
+            segment = TestCurvesAreCurves.CURVES[name][0]
+            with self.subTest(name):
+                (edge,) = topo.load_geometry([self._entry(segment)]).edges
+                self.assertIs(type(edge.segment), type(segment))
+                self.assertLessEqual(topo.geometry.hausdorff(segment, edge.segment, tolerance=1e-4).distance, 1e-3)
+
+    def test_the_others_name_themselves_and_carry_beziers(self):
+        for name, numbers in (("parabola", {"vertex": [0, 0], "focus": [0, 5]}),
+                              ("hyperbola", {"center": [0, 0], "major_axis": [10, 0], "ratio": 0.7}),
+                              ("clothoid", {"origin": [0, 0], "angle": 0.3, "a": 50, "left": True}),
+                              ("involute", {"center": [0, 0], "base_radius": 20}),
+                              ("formula", {"x": "t", "y": "10 * sin(t)"}),
+                              ("cubic spline", {"degree": 3, "control_point_count": 5, "rational": False}),
+                              ("rational spline", {"degree": 3, "control_point_count": 5, "rational": True})):
+            segment = TestCurvesAreCurves.CURVES[name][0]
+            for tolerance in (0.1, 0.001):
+                with self.subTest(name, tolerance=tolerance):
+                    curve = self._entry(segment, tolerance=tolerance)
+                    self.assertEqual(curve["type"], name.split()[-1])
+                    self.assertEqual({k: curve[k] for k in numbers}, numbers)
+                    drawn = [s for piece in curve["beziers"] for s in topo.geometry.bezier(piece)]
+                    self.assertLessEqual(
+                        topo.geometry.hausdorff(segment, drawn, tolerance=tolerance / 5).distance, tolerance)
+
+    def test_tolerance_is_positive(self):
+        with self.assertRaises(ValueError):
+            topo.experimental.to_view_model(LineSeg((0, 0), (1, 0)), tolerance=0)
 
 
 class TestToSvg(unittest.TestCase):

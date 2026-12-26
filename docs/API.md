@@ -1640,18 +1640,29 @@ topo.experimental.to_view_model(
 `Result` → **rendering-oriented** JSON dictionary: the coordinates of
 *every* feature + role + hex colour. It is the geometric counterpart of `to_json` (which gives
 metadata only). It is for an external front-end
-(a JS dashboard that draws with SVG/Canvas). `to_svg` does not go through it: it draws the curves.
+(a JS dashboard that draws with SVG/Canvas). `to_svg` does not go through it.
 
-All the geometry is **discretised to polylines** (`points: [[x, y], …]`):
-arcs, circles, splines flattened. The overlay sits under `features`, by name
-: one entry per contour, with role, colour, points, `closed` and the
-scalar fields of the element's `to_dict()` — whatever carries `center` + `diameter` can be
-drawn as a true circle. Coordinates in the source's system (Y up).
+**Every curve travels as itself**, never as points. An entry (`outer`, each of `inners` and `loose`, each contour
+under `features`) has `role`, `color`, `closed` and `curves`, its primitives in order; an overlay entry also has the
+scalar fields of the element's `to_dict()`. Coordinates in the source's system (Y up).
+
+| `type` | numbers | drawn from |
+|---|---|---|
+| `line` | `start`, `end` | its numbers |
+| `circle`, `arc` | `center`, `radius`; the arc `start_angle`, `end_angle` in degrees, `ccw` | its numbers |
+| `ellipse` | `center`, `major_axis`, `ratio`, `start_param`, `end_param`, `ccw` | its numbers |
+| `spline` | `degree`, `control_point_count`, `rational` | `beziers` (its points and knots are in the model) |
+| `parabola`, `hyperbola`, `clothoid`, `involute`, `formula` | the fields of the primitive (`angle` in radians) | `beziers` |
+
+`line`, `circle`, `arc` and `ellipse` are the words of `load_geometry`, which reads them back. `beziers` is
+what `geometry.bezier_pieces` gives: lists of 2, 3 or 4 points. `tolerance` is how far a drawn curve may be from
+topo's, rounding included; it sets the decimals (4 at 0.001). Where a curve does not start at the end of the previous
+one there is a jump: move there, do not draw it.
 
 ```python
 vm = topo.experimental.to_view_model(result, role_styles=None)   # the caller's {role: RoleStyle}: its colour is read
-vm["clusters"][0]["outer"]        # {"role": "outer", "color": "#00ff00", "points": [...], "closed": true}
-vm["clusters"][0]["features"]     # {"marks": [{"role": "mark", "points": [...], "diameter": ..., ...}], ...}
+vm["clusters"][0]["outer"]        # {"role": "outer", "color": "#00ff00", "curves": [{"type": "line", ...}, ...], "closed": true}
+vm["clusters"][0]["features"]     # {"marks": [{"role": "mark", "curves": [...], "diameter": ..., ...}], ...}
 vm["palette"]                  # {"outer": "#00ff00", ...} + the roles that role_styles colours
 ```
 

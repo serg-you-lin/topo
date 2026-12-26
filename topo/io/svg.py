@@ -27,7 +27,7 @@ from ..core.primitives.conics import EllipseSeg, is_full_circle
 from ..model import Result, RoleStyle, as_result, feature_closed
 from ..model.overlay import _feature_contours
 from ..model.role import ContourRole, feature_role
-from .view_model import _color, _scalar_fields, _text_entry
+from .view_model import _color, _decimals, _scalar_fields, _text_entry
 
 if TYPE_CHECKING:
     from ..core.primitives.mathseg import MathSeg
@@ -41,12 +41,10 @@ _GLYPH_WIDTH = 0.6
 
 class _Pen:
     """The numbers of an image drawn within `tolerance`: a coordinate moves by at most
-    a twentieth of it when written, and the curves get the rest."""
+    a tenth of it when written, and the curves get the rest."""
 
     def __init__(self, tolerance: float):
-        if not tolerance > 0:
-            raise ValueError(f"to_svg(): tolerance must be positive, got {tolerance}")
-        self.decimals = max(0, 1 + math.ceil(round(-math.log10(tolerance), 6)))
+        self.decimals = _decimals(tolerance)
         self.curve_tolerance = tolerance - math.sqrt(0.5) * 10.0 ** -self.decimals
 
     def number(self, value: float, more: int = 0) -> str:
