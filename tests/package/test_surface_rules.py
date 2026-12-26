@@ -49,6 +49,7 @@ DATA = {
     'topo.Result.promote': ('curves', 'cluster', 'name'),
     'topo.Split': ('pieces', 'loose', 'texts'),
     'topo.Cluster': ('outer',),
+    'topo.Cluster.add_feature': ('name', 'item'),
     'topo.Cluster.features': ('name',),
     'topo.Contour': ('role', 'segments'),
     'topo.Contour.from_segments': ('segments', 'role'),

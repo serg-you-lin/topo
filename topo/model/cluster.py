@@ -14,6 +14,7 @@ from topo.core.geometry.integrals import ring_area
 from topo.core.geometry.rings import ring_perimeter
 from topo.core.geometry.shapely_polygons import build_polygon, with_polygon
 from topo.model.contour import Contour
+from topo.model.overlay import Overlay
 
 
 @dataclass
@@ -42,6 +43,14 @@ class Cluster:
         if self.overlay is None:
             return []
         return self.overlay.get(name, [])
+
+    def add_feature(self, name: str, item: Any) -> None:
+        """Add `item` to the collection `name` of `self.overlay`, creating both if
+        missing: the write side of `features`. No contract on `item`, as in
+        `Overlay.add`. **Mutates** the cluster."""
+        if self.overlay is None:
+            self.overlay = Overlay()
+        self.overlay.add(name, item)
 
     def update_tree(self) -> None:
         """Write `depth` and `parent` of `outer` and `inners` again from what lies

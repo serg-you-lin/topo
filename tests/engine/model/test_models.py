@@ -159,6 +159,17 @@ class TestForgeCluster(unittest.TestCase):
         cluster = Cluster(outer=self._make_outer(), label="test")
         self.assertEqual(len(cluster.features("holes")), 0)
 
+    def test_add_feature_makes_the_overlay_when_missing(self):
+        cluster = Cluster(outer=self._make_outer())
+        self.assertIsNone(cluster.overlay)
+        for item in ("a", "b"):
+            cluster.add_feature("marks", item)
+        self.assertEqual(cluster.features("marks"), ["a", "b"])
+        overlay = cluster.overlay
+        cluster.add_feature("guides", "c")
+        self.assertIs(cluster.overlay, overlay)
+        self.assertEqual(cluster.summary, {"marks_count": 2, "guides_count": 1})
+
     def test_003_with_hole_net_area(self):
         """Net area = outer - an overlay void (is_void)."""
         import math

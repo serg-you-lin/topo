@@ -11,7 +11,7 @@ from dataclasses import field
 from typing import Any, List, Optional, Sequence
 from .curve import ClosedCurve, OpenCurve
 from .cluster import Cluster
-from .overlay import Overlay, _feature_drawable
+from .overlay import _feature_drawable
 from .text import Text
 
 
@@ -82,9 +82,7 @@ class Result:
         if item is not None and not _feature_drawable(item):
             raise ValueError("promote(): item carries no geometry (no `contours` or `segments` with a role): "
                              "the curves would leave result.loose and reach no output")
-        if cluster.overlay is None:
-            cluster.overlay = Overlay()
-        cluster.overlay.add(name, group[0] if item is None else item)
+        cluster.add_feature(name, group[0] if item is None else item)
         for k in sorted((at[id(c)] for c in group), reverse=True):
             del self.loose[k]
 

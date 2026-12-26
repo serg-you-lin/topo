@@ -1577,7 +1577,8 @@ No coordinates (the exact curves are carried by `topo_dxf.to_dxf`), nothing of a
 process, lengths in mm. `extra(cluster) -> dict`, called once per
 cluster, adds the caller's fields (material, part code, what
 topo cannot know); a key that topo already writes → `ValueError`, never a
-replacement. Structure:
+replacement. A field of the whole file needs no hook:
+`{"generator": "my-tool", **json.loads(topo.to_json(result))}`. Structure:
 
 ```json
 {
@@ -1931,6 +1932,7 @@ result.promote([inner_circle, outer_circle], view, "features", item=my_ring)
 | `label` | `str` | label, basis of the file name |
 | `overlay` | `Optional[Overlay]` | a consumer's overlay — `None` until someone has written to it |
 | `features(name)` | method | collection `name` from `overlay` — `[]` if `overlay` is `None` or `name` has not been written |
+| `add_feature(name, item)` | method | adds `item` to the collection `name` of `overlay`, creating both if missing (mutates the cluster) |
 | `update_tree()` | method | writes `depth` and `parent` of every contour again, after the caller has changed them (see below) |
 | `summary` | property | **raw** count, always available: `{name}_count: len(items)` for each collection in `overlay` — `{}` if `overlay` is `None` |
 | `overlay_voids` | property | the elements of the overlay with `is_void = True` and the `segments` of a closed loop: voids of the part read by a consumer |
@@ -1939,9 +1941,9 @@ result.promote([inner_circle, outer_circle], view, "features", item=my_ring)
 | `to_dict()` | method | the facts that `to_json` writes: `label`, `area`, perimeters, `inner_count`, `bbox`, `overlay` |
 
 A consumer attaches its detection like this (`topo.Overlay`):
-`cluster.overlay = cluster.overlay or Overlay();
-cluster.overlay.attach("flange_view_hint", [...])`, then reads it with
-`cluster.features("flange_view_hint")`. No name is privileged and there is no contract on the elements, not even at runtime.
+`cluster.add_feature("flange_view_hint", item)`, one item at a time, or
+`cluster.overlay.attach("flange_view_hint", [...])` for a whole collection on an
+`Overlay` already there; then reads it with `cluster.features("flange_view_hint")`. No name is privileged and there is no contract on the elements, not even at runtime.
 
 #### `Cluster.update_tree`
 

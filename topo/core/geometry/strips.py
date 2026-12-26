@@ -220,6 +220,26 @@ def open_ring(ring: Sequence, covered: Sequence[Tuple[Point, Point, Point]]) -> 
     return kept
 
 
+def closed_rings(chains: Sequence[Sequence]) -> List[list]:
+    """The open `chains` of primitives joined end to end into closed rings; a chain is
+    walked backwards where needed. A ring starts from its first chain, in that
+    chain's direction. `ValueError` if an end meets no other."""
+    left = [list(c) for c in chains]
+    rings: List[list] = []
+    while left:
+        ring = left.pop(0)
+        start = _ends(ring[0])[0]
+        while math.dist(tail := _ends(ring[-1])[1], start) > _JOIN:
+            apart, k, backwards = min(((math.dist(tail, _ends(c[-1])[1] if back else _ends(c[0])[0]), k, back)
+                                       for k, c in enumerate(left) for back in (False, True)), default=(math.inf, 0, False))
+            if apart > _JOIN:
+                raise ValueError(f"the chains do not close: nothing goes on from {tail}")
+            chain = left.pop(k)
+            ring += [s.reversed() for s in reversed(chain)] if backwards else chain
+        rings.append(ring)
+    return rings
+
+
 def _snap(p: Point, cuts: Sequence[Point]) -> int:
     """Index of the first cut that coincides with `p` (two coinciding cuts count as one).
     """

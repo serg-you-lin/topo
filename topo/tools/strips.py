@@ -28,7 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Sequence, Tuple
 
-from ..core.geometry.strips import Strip, open_ring, strip_between
+from ..core.geometry.strips import Strip, closed_rings, open_ring, strip_between
 from ..core.primitives.line import LineSeg
 from ..core.primitives.mathseg import Point
 
@@ -116,6 +116,12 @@ class Opened:
     the order of `links`. The boundaries no strip touches are not there: they stay whole."""
     boundaries: List[Tuple["Contour", List[list]]]
     sides:      List[LineSeg]
+
+    def rings(self) -> List[list]:
+        """The closed rings the chains and the sides make: the empty regions left
+        between the strips, in the place of `boundaries`. Head-to-tail primitives, for
+        `Contour.from_segments`; which way each runs is not decided."""
+        return closed_rings([*(chain for _, chains in self.boundaries for chain in chains), *([s] for s in self.sides)])
 
 
 def open_boundaries(links: Sequence[Link]) -> Opened:

@@ -15,7 +15,10 @@ import topo_dxf
 from topo.core.geometry import circle, rectangle
 from topo.core.primitives.line import LineSeg
 from topo.core.primitives.conics import CircleSeg
-from topo.tools.strips import facing_boundaries, link, open_boundaries, unconnected_regions
+from topo.core.geometry.rings import ring_jumps
+from topo.model import Contour, ContourRole
+from topo.precision import FLOAT_NOISE
+from topo.tools.strips import Facing, facing_boundaries, link, open_boundaries, unconnected_regions
 from topo import to_shapely
 from tests.paths import DATA
 
@@ -197,6 +200,34 @@ class TestOpenBoundaries(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             open_boundaries([a, b])
+
+    def test_rings_are_the_empty_regions_between_the_strips(self):
+        cluster = _cluster(rectangle(200, 120), rectangle(120, 80), rectangle(70, 40))
+        facing, links = facing_boundaries(cluster)[0], []
+        for at in ((35, 0), (-35, 0), (0, 20), (0, -20)):
+            links.append(link(facing, facing.inside[0], facing.region, at, 2.0, placed=links))
+        opened = open_boundaries(links)
+        rings = [Contour.from_segments(ring, ContourRole.INNER) for ring in opened.rings()]
+        self.assertEqual(len(rings), 4)
+        self.assertAlmostEqual(sum(c.area for c in rings), 120 * 80 - 70 * 40 - 2 * 2 * 25 - 2 * 2 * 20, places=9)
+        for ring in rings:
+            self.assertLess(max((math.dist(*jump) for jump in ring_jumps(ring.segments)), default=0.0), FLOAT_NOISE)
+
+    def test_rings_with_the_boundaries_drawn_either_way(self):
+        # a disc clockwise in a window counter-clockwise, and the opposite: some chains go backwards
+        for flip in (False, True):
+            window, disc = rectangle(160, 80), circle(20)
+            turned = lambda ring: [s.reversed() for s in reversed(ring)]
+            facing = Facing(region=Contour.from_segments(turned(window) if flip else window, ContourRole.INNER, depth=1),
+                            inside=[Contour.from_segments(disc if flip else turned(disc), ContourRole.OUTER, depth=2)])
+            links = []
+            for at in ((20, 0), (-20, 0), (0, 20)):
+                links.append(link(facing, facing.inside[0], facing.region, at, 3.0, placed=links))
+            rings = [Contour.from_segments(r, ContourRole.INNER) for r in open_boundaries(links).rings()]
+            self.assertEqual(len(rings), 3)
+            healed = topo.heal(topo.load_segments([s for r in rings for s in r.segments])).faces()
+            self.assertEqual(len(healed.clusters), 3)
+            self.assertAlmostEqual(sum(c.area for c in rings), sum(c.outer.area for c in healed.clusters), places=6)
 
     def test_005_untouched_boundaries_are_absent(self):
         _, facing, left, right = _window_with_two_discs()
